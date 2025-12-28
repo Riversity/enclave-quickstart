@@ -33,3 +33,14 @@ redist.txt
 # directory created when running reproducibility scripts
 linux/reproducibility/code_dir/
 
+# make generated intermediate files
+sdk/encrypt_enclave/sgx_encrypt
+sdk/simulation/SEConfigureCPUSVN/linux/sgx_config_cpusvn
+sdk/sign_tool/SignTool/sgx_sign
+sdk/edger8r/linux/_build
+sdk/cpprt/linux/libunwind
+external/cbor/trusted
+external/cbor/untrusted
+external/rdrand/src/config.*
+external/rdrand/src/Makefile
+external/rdrand/src/test
