@@ -525,6 +525,23 @@ Section* build_section(const uint8_t* raw_data, uint64_t size, uint64_t virtual_
     return NULL;
 }
 
+Section* build_muse_section(const uint8_t *start_addr, const ElfW(Ehdr) *elf_hdr)
+{
+
+    const ElfW(Shdr) *muse_shdr = get_section_by_name(elf_hdr, ".sgx_muse");
+    if (NULL == muse_shdr) {
+        se_trace(SE_TRACE_DEBUG, "NO MUSE section found\n");
+        return NULL;
+    }
+
+    si_flags_t sf = SI_FLAGS_RW;
+    return new Section(
+        GET_PTR(uint8_t, start_addr, muse_shdr->sh_offset),
+        muse_shdr->sh_size, muse_shdr->sh_size, muse_shdr->sh_addr, sf
+    );
+
+}
+
 bool build_regular_sections(const uint8_t* start_addr,
                             std::vector<Section *>& sections,
                             const Section*& tls_sec,
@@ -596,6 +613,8 @@ bool build_regular_sections(const uint8_t* start_addr,
     return true;
 }
 
+
+
 const Section* get_max_rva_section(const std::vector<Section*> sections)
 {
     size_t sec_size = sections.size();
@@ -616,7 +635,8 @@ const Section* get_max_rva_section(const std::vector<Section*> sections)
 
 ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len)
     :m_start_addr(start_addr), m_len(len), m_bin_fmt(BF_UNKNOWN),
-     m_tls_section(NULL), m_metadata_offset(0), m_metadata_block_size(0)
+     m_tls_section(NULL), m_eentry_section(NULL), m_pf_section(NULL),
+     m_metadata_offset(0), m_metadata_block_size(0)
 {
     memset(&m_dyn_info, 0, sizeof(m_dyn_info));
 }
@@ -760,6 +780,20 @@ const std::vector<Section *>& ElfParser::get_sections() const
 const Section* ElfParser::get_tls_section() const
 {
     return m_tls_section;
+}
+
+const Section* ElfParser::get_core_section_by_name(const char *name) const
+{
+    if (name == NULL)
+        return NULL;
+
+    if (strcmp(name, "PF") == 0)
+        return m_pf_section;
+
+    if (strcmp(name, "EENTER") == 0)
+        return m_eentry_section;
+
+    return NULL;
 }
 
 uint64_t ElfParser::get_symbol_rva(const char* name) const

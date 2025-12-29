@@ -63,6 +63,10 @@ public:
     // The `section' here is a section in PE's concept.
     // It is in fact a `segment' in ELF's view.
     const std::vector<Section *>& get_sections() const;
+
+    // [cjh addition] name "PF" "EENTER"
+    const Section* get_core_section_by_name(const char *name) const;
+
     const Section* get_tls_section() const;
     uint64_t get_symbol_rva(const char* name) const;
 
@@ -103,6 +107,8 @@ private:
     bin_fmt_t              m_bin_fmt;
     std::vector<Section *> m_sections;
     const Section*         m_tls_section;
+    const Section*         m_eentry_section;
+    const Section*         m_pf_section;
     uint64_t               m_metadata_offset;
     uint64_t               m_metadata_block_size;/*multiple metadata block size*/
 
