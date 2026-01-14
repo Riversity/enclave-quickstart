@@ -40,10 +40,16 @@
 *     Defines the entry point for the application.
 *
 */
+#include "arch.h"
+#include "elf64parser.h"
+#include "enclave_sections.h"
 #include "metadata.h"
 #include "manage_metadata.h"
+#include "openssl/evp.h"
 #include "parse_key_file.h"
 #include "enclave_creator_sign.h"
+#include "section.h"
+#include "sgx_report.h"
 #include "util_st.h"
 
 #include "se_trace.h"
@@ -55,7 +61,10 @@
 #include "parserfactory.h"
 #include "elf_helper.h"
 #include "crypto_wrapper.h"
+#include "sgx_tcrypto.h"
 
+#include <cstdint>
+#include <sys/types.h>
 #include <unistd.h>
 #include <libgen.h>
 #include <limits.h>
@@ -67,6 +76,7 @@
 #include <string>
 #include <memory>
 #include <sstream>
+#include <iomanip>
 
 #define REL_ERROR_BIT         0x1
 #define INIT_SEC_ERROR_BIT    0x2
@@ -128,6 +138,150 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
     return true;
 }
 
+// generate content for hash_section
+static bool is_in_core_interval(uint64_t page_start, uint64_t page_end,
+                const std::vector<std::pair<uint64_t, uint64_t>> &core_intervals)
+    {
+        for (const auto &interval : core_intervals) {
+            if (page_start >= interval.first && page_end <= interval.second)
+                return true;
+        }
+        return false;
+    }
+
+sgx_status_t hash_muse_page(
+    const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
+    uint8_t** buf, uint64_t buf_offset, uint64_t muse_buf_offset, const char* file_name
+    )
+{
+    sgx_status_t status = SGX_SUCCESS;
+    uint8_t hash[32]; // SHA256 size
+    
+    // Calculate SHA256 hash of the page data
+    status = sgx_EVP_Digest(EVP_sha256(), page_data, MUSE_PAGE_SIZE, hash, digest_len);
+    if (status != SGX_SUCCESS) {
+        return status;
+    }
+
+    // <page_va, hash> -> muse_hash + offset
+    struct muse_page_hash page_hash;
+    page_hash.page_va = page_va;
+    memcpy_s(page_hash.hash, sizeof(page_hash.hash), hash, sizeof(hash));
+    
+    // after collect near 4k write to do 1
+    if(buf_offset + sizeof(struct muse_page_hash) > MUSE_PAGE_SIZE) {
+        // write to file
+        write_data_to_file(file_name, std::ios::binary|std::ios::out|std::ios::app, *buf, buf_offset, (long)muse_buf_offset);
+        buf_offset = 0;
+        delete *buf;
+        *buf = new uint8_t[MUSE_PAGE_SIZE];
+    }  
+    // copy to buf
+    // TODO muse offset
+    memcpy_s(reinterpret_cast<uint8_t*>(*buf) + buf_offset, sizeof(struct muse_page_hash),
+        reinterpret_cast<uint8_t*>(&page_hash), sizeof(struct muse_page_hash));
+    buf_offset += sizeof(struct muse_page_hash);
+    return SGX_SUCCESS;
+}
+
+static bool hash_muse_sections(const char *dllpath, const char* output_file)
+{
+    assert(dllpath);
+    off_t file_size = 0;
+
+    se_file_handle_t fh = open_file(dllpath);
+    if (fh == THE_INVALID_HANDLE)
+    {
+        se_trace(SE_TRACE_ERROR, OPEN_FILE_ERROR, dllpath);
+        return false;
+    }
+
+    // Probably we can use `decltype' if all major supported compilers support that.
+    std::unique_ptr<map_handle_t, void (*)(map_handle_t*)> mh(map_file(fh, &file_size), unmap_file);
+    if (!mh)
+    {
+        close_handle(fh);
+        return false;
+    }
+
+    // Parse enclave
+    std::unique_ptr<BinParser> parser(binparser::get_parser(mh->base_addr, (size_t)file_size));
+    ElfParser* elf_parser = dynamic_cast<ElfParser*>(parser.get());
+    assert(parser != NULL);
+
+    sgx_status_t status = elf_parser->run_parser();
+    if (status != SGX_SUCCESS)
+    {
+        se_trace(SE_TRACE_ERROR, INVALID_ENCLAVE_ERROR);
+        close_handle(fh);
+        return false;
+    }
+
+    // (elfparser.h get_sections without core and calculate hash of them)
+
+    std::vector<Section *> sections = elf_parser->get_sections();
+    
+    // rule out core_sections -> 2 interval
+    std::vector<std::pair<uint64_t, uint64_t>> core_interval = elf_parser->get_core_intervals();
+    
+    // get hash_section
+    const Section* hash_section = elf_parser->get_core_section_by_name(".sgx_hash");
+
+    if(hash_section == NULL) {
+        se_trace(SE_TRACE_ERROR, "No .sgx_hash section found\n");
+        close_handle(fh);
+        return false;
+    }
+
+    // hash_section muse hash start address
+    uint64_t muse_buf_offset = hash_section->get_rva(); 
+    // create a 4k buffer ready to fill in the file hash.bin
+    uint8_t* buf = new uint8_t[SE_PAGE_SIZE];
+    uint64_t buf_offset = 0;
+    unsigned int digest_len = SGX_HASH_SIZE;
+
+    for(Section* sec: sections) {
+        // 
+        const void *source = sec->raw_data();
+        uint64_t sec_page_offset = sec->get_rva();
+        uint64_t sec_page_end = sec_page_offset + sec->virtual_size();
+        
+        
+        se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_offset);
+
+        while(sec_page_offset < sec_page_end) {
+            uint64_t page_start = sec_page_offset;
+            uint64_t page_end = page_start + MUSE_PAGE_SIZE;
+            // check if in core interval
+            if (is_in_core_interval(page_start, page_end, core_interval)) {
+                sec_page_offset += SE_PAGE_SIZE;
+                continue;
+            }
+            
+            /*
+                hash the page content using enclave_protected_key (unforgable)
+                written to hash_sections <va, hash>
+            */ 
+            sgx_status_t hash_status = hash_muse_page(
+                reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), sec_page_offset, &digest_len,
+                &buf, buf_offset, muse_buf_offset, output_file);
+            if(hash_status != SGX_SUCCESS) {
+                se_trace(SE_TRACE_ERROR, "Failed to hash section at rva 0x%llx\n", sec_page_offset);
+                close_handle(fh);
+                return false;
+            }
+            sec_page_offset += SE_PAGE_SIZE;
+        }
+    }
+
+    // write remaining buf to file
+    if(buf_offset > 0) {
+        write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::app, buf, buf_offset, (long)muse_buf_offset);
+        delete[] buf;
+    }
+    return true;
+}
+
 // measure_enclave():
 //    1. Get the enclave hash by loading enclave
 //    2. Get the enclave info - metadata offset and enclave file format
@@ -177,7 +331,8 @@ static bool measure_enclave(uint8_t *hash, const char *dllpath, const char *fips
     sgx_status_t status = parser->run_parser();
     if (status != SGX_SUCCESS)
     {
-        se_trace(SE_TRACE_ERROR, INVALID_ENCLAVE_ERROR);
+        
+        se_trace(SE_TRACE_ERROR, "Line 220 INVALID_ENCLAVE_ERROR");
         close_handle(fh);
         return false;
     }
@@ -213,7 +368,7 @@ static bool measure_enclave(uint8_t *hash, const char *dllpath, const char *fips
         sgx_status_t ret = extra_parser->run_parser();
         if (ret != SGX_SUCCESS)
         {
-            se_trace(SE_TRACE_ERROR, INVALID_ENCLAVE_ERROR);
+            se_trace(SE_TRACE_ERROR, "Line 256 INVALID_ENCLAVE_ERROR");
             close_handle(fips_fh);
             close_handle(fh);
             return false;
@@ -290,7 +445,7 @@ static bool measure_enclave(uint8_t *hash, const char *dllpath, const char *fips
         res = false;
         break;
     case SGX_ERROR_INVALID_ENCLAVE:
-        se_trace(SE_TRACE_ERROR, INVALID_ENCLAVE_ERROR);
+        se_trace(SE_TRACE_ERROR, "Line 333 INVALID_ENCLAVE_ERROR");
         res = false;
         break;
     case SGX_SUCCESS:
@@ -313,6 +468,29 @@ static bool measure_enclave(uint8_t *hash, const char *dllpath, const char *fips
     return res;
 }
 
+static bool write_hash_muse_to_file(const uint8_t *hash, const char *outpath)
+{
+    assert(hash != NULL && outpath != NULL);
+
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0');
+    for (size_t i = 0; i < SGX_HASH_SIZE; ++i)
+    {
+        oss << std::setw(2) << static_cast<unsigned int>(hash[i]);
+    }
+    oss << "\n";
+
+    const std::string data = oss.str();
+    uint8_t *buf = reinterpret_cast<uint8_t *>(const_cast<char *>(data.data()));
+    if(write_data_to_file(outpath, std::ios::out | std::ios::binary | std::ios::trunc, buf, data.size()) == false)
+    {
+        return false;
+    }
+
+    printf("Enclave hash (MRENCLAVE): %s", data.c_str());
+    printf("Hash saved to %s\n", outpath);
+    return true;
+}
 
 //fill_enclave_css()
 //       fill the enclave_css_t structure with enclave_hash
@@ -709,10 +887,18 @@ static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char
         {"-unsigned", NULL, PAR_INVALID},
         {"-dumpfile", NULL, PAR_REQUIRED},
         {"-cssfile", NULL, PAR_OPTIONAL}};
+    param_struct_t params_genhash[] = {
+        {"-enclave", NULL, PAR_REQUIRED},
+        {"-config", NULL, PAR_OPTIONAL},
+        {"-key", NULL, PAR_INVALID},
+        {"-out", NULL, PAR_REQUIRED},
+        {"-sig", NULL, PAR_INVALID},
+        {"-unsigned", NULL, PAR_INVALID},
+        {"-dumpfile", NULL, PAR_INVALID},
+        {"-cssfile", NULL, PAR_INVALID}};
 
-
-    const char *mode_m[] ={"sign", "gendata","catsig", "dump"};
-    param_struct_t *params[] = {params_sign, params_gendata, params_catsig, params_dump};
+    const char *mode_m[] ={"sign", "gendata","catsig", "dump", "genhash"};
+    param_struct_t *params[] = {params_sign, params_gendata, params_catsig, params_dump, params_genhash};
     unsigned int tempidx=0;
     for(; tempidx<sizeof(mode_m)/sizeof(mode_m[0]); tempidx++)
     {
@@ -1361,7 +1547,7 @@ static bool dump_enclave_metadata(const char *enclave_path, const char *dumpfile
     sgx_status_t status = parser->run_parser();
     if (status != SGX_SUCCESS)
     {
-        se_trace(SE_TRACE_ERROR, INVALID_ENCLAVE_ERROR);
+        se_trace(SE_TRACE_ERROR, "Line 1435 INVALID_ENCLAVE_ERROR");
         close_handle(fh);
         return false;
 
@@ -1441,7 +1627,7 @@ int main(int argc, char* argv[])
     size_t parameter_count = sizeof(parameter)/sizeof(parameter[0]);
     uint64_t meta_offset = 0;
     uint32_t option_flag_bits = 0;
-     EVP_PKEY *pkey = NULL;
+    EVP_PKEY *pkey = NULL;
     memset(&metadata_raw, 0, sizeof(metadata_raw));
     uint8_t meta_versions = 0;
 
@@ -1478,7 +1664,7 @@ int main(int argc, char* argv[])
     }
 
     //Other modes
-    //
+    
     //Parse the xml file to get the metadata
     if(parse_metadata_file(path[XML], parameter, (int)parameter_count) == false)
     {
@@ -1487,11 +1673,6 @@ int main(int argc, char* argv[])
     //Parse the key file
     if(parse_key_file(mode, path[KEY], &pkey, &key_type) == false && key_type != NO_KEY)
     {
-        goto clear_return;
-    }
-    if(copy_file(path[DLL], path[OUTPUT]) == false)
-    {
-        se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
         goto clear_return;
     }
 
@@ -1514,6 +1695,25 @@ int main(int argc, char* argv[])
         }
         fips_module_path = fips_path;
         se_trace(SE_TRACE_DEBUG, "OSSL FIPS module path: %s\n", fips_module_path);
+    }
+
+    if(mode == GENHASH)
+    {
+        
+        if(hash_muse_sections(path[OUTPUT], ) == false)
+        {
+            se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
+            goto clear_return;
+        }
+        se_trace(SE_TRACE_ERROR, SUCCESS_EXIT);
+        res = 0;
+        goto clear_return;
+    }
+
+    if(copy_file(path[DLL], path[OUTPUT]) == false)
+    {
+        se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
+        goto clear_return;
     }
 
     if(measure_enclave(enclave_hash, path[OUTPUT], fips_module_path, parameter, option_flag_bits, metadata, &meta_offset, &meta_versions) == false)

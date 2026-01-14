@@ -525,19 +525,19 @@ Section* build_section(const uint8_t* raw_data, uint64_t size, uint64_t virtual_
     return NULL;
 }
 
-Section* build_muse_section(const uint8_t *start_addr, const ElfW(Ehdr) *elf_hdr)
+Section* build_core_section_by_name(const uint8_t *start_addr, const ElfW(Ehdr) *elf_hdr, const char* name)
 {
 
-    const ElfW(Shdr) *muse_shdr = get_section_by_name(elf_hdr, ".sgx_muse");
-    if (NULL == muse_shdr) {
-        se_trace(SE_TRACE_DEBUG, "NO MUSE section found\n");
+    const ElfW(Shdr) *core_shdr = get_section_by_name(elf_hdr, name);
+    if (NULL == core_shdr) {
+        se_trace(SE_TRACE_DEBUG, name, "NO CORE %s section found\n");
         return NULL;
     }
 
     si_flags_t sf = SI_FLAGS_RW;
     return new Section(
-        GET_PTR(uint8_t, start_addr, muse_shdr->sh_offset),
-        muse_shdr->sh_size, muse_shdr->sh_size, muse_shdr->sh_addr, sf
+        GET_PTR(uint8_t, start_addr, core_shdr->sh_offset),
+        core_shdr->sh_size, core_shdr->sh_size, core_shdr->sh_addr, sf
     );
 
 }
@@ -545,6 +545,8 @@ Section* build_muse_section(const uint8_t *start_addr, const ElfW(Ehdr) *elf_hdr
 bool build_regular_sections(const uint8_t* start_addr,
                             std::vector<Section *>& sections,
                             const Section*& tls_sec,
+                            const Section*& core_sec,
+                            const Section*& hash_sec,
                             uint64_t& metadata_offset,
                             uint64_t& metadata_block_size)
 {
@@ -553,9 +555,12 @@ bool build_regular_sections(const uint8_t* start_addr,
     uint64_t virtual_size = 0, alignment = 0, aligned_virtual_size = 0;
     unsigned section_count = 1; /* Definition only used with se_trace(SE_TRACE_DEBUG) below */
 
+    core_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_core");
+    hash_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_hash");
+    
     if (get_meta_property(start_addr, elf_hdr, metadata_offset, metadata_block_size) == false)
         return false;
-
+    
     for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++prg_hdr)
     {
         Section* sec = NULL;
@@ -635,7 +640,7 @@ const Section* get_max_rva_section(const std::vector<Section*> sections)
 
 ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len)
     :m_start_addr(start_addr), m_len(len), m_bin_fmt(BF_UNKNOWN),
-     m_tls_section(NULL), m_eentry_section(NULL), m_pf_section(NULL),
+     m_tls_section(NULL), m_core_section(NULL),
      m_metadata_offset(0), m_metadata_block_size(0)
 {
     memset(&m_dyn_info, 0, sizeof(m_dyn_info));
@@ -693,9 +698,9 @@ sgx_status_t ElfParser::run_parser()
         SE_TRACE_ERROR("ctor section incorrect\n");
         return SGX_ERROR_INVALID_ENCLAVE;
     }
-
+    
     /* build regular sections */
-    if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_metadata_offset, m_metadata_block_size))
+    if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size))
         return SGX_SUCCESS;
     else {
         SE_TRACE_ERROR("Regular sections incorrect\n");
@@ -782,19 +787,40 @@ const Section* ElfParser::get_tls_section() const
     return m_tls_section;
 }
 
-const Section* ElfParser::get_core_section_by_name(const char *name) const
+const std::vector<std::pair<uint64_t, uint64_t>> ElfParser::get_core_intervals() const
+{
+    std::vector<std::pair<uint64_t, uint64_t>> intervals;
+
+    if (m_core_section != NULL)
+    {
+        intervals.push_back(std::make_pair(m_core_section->get_rva(),
+                                           m_core_section->get_rva() + m_core_section->virtual_size()));
+    }
+
+    if (m_hash_section != NULL)
+    {
+        intervals.push_back(std::make_pair(m_hash_section->get_rva(),
+                                           m_hash_section->get_rva() + m_hash_section->virtual_size()));
+    }
+
+    return intervals;
+}
+
+const Section* ElfParser::get_core_section_by_name(const char* name) const
 {
     if (name == NULL)
         return NULL;
 
-    if (strcmp(name, "PF") == 0)
-        return m_pf_section;
+    if (strcmp(name, "CORE") == 0)
+        return m_core_section;
 
-    if (strcmp(name, "EENTER") == 0)
-        return m_eentry_section;
+    if (strcmp(name, "HASH") == 0)
+        return m_hash_section;
 
     return NULL;
 }
+
+
 
 uint64_t ElfParser::get_symbol_rva(const char* name) const
 {

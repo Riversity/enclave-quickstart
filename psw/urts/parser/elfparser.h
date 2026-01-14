@@ -66,7 +66,8 @@ public:
 
     // [cjh addition] name "PF" "EENTER"
     const Section* get_core_section_by_name(const char *name) const;
-
+    const std::vector<std::pair<uint64_t, uint64_t>> get_core_intervals() const;
+    
     const Section* get_tls_section() const;
     uint64_t get_symbol_rva(const char* name) const;
 
@@ -105,10 +106,10 @@ private:
     const uint8_t*         m_start_addr;
     uint64_t               m_len;
     bin_fmt_t              m_bin_fmt;
-    std::vector<Section *> m_sections;
+    std::vector<Section *> m_sections; /* now is muse by default */
     const Section*         m_tls_section;
-    const Section*         m_eentry_section;
-    const Section*         m_pf_section;
+    const Section*         m_core_section; /* enter_enclave and page_fault_handler */
+    const Section*         m_hash_section;
     uint64_t               m_metadata_offset;
     uint64_t               m_metadata_block_size;/*multiple metadata block size*/
 
