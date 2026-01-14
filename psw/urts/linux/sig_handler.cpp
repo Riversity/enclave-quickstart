@@ -134,6 +134,8 @@ void sig_handler(int signum, siginfo_t* siginfo, void *priv)
         if(enclave->get_aex_notify() != true)
         {
             unsigned int ret = enclave->ecall(ECMD_EXCEPT, param->ocall_table, NULL);
+            // [MYJ]
+            // Here calling exception handler of the enclave
             if(SGX_SUCCESS == ret)
             {
                 //ERESUME execute

@@ -68,7 +68,7 @@ static handler_node_t *g_first_node = NULL;
 static sgx_spinlock_t g_handler_lock = SGX_SPINLOCK_INITIALIZER;
 
 static uintptr_t g_veh_cookie = 0;
-sgx_mm_pfhandler_t g_mm_pfhandler = NULL;
+sgx_mm_pfhandler_t g_mm_pfhandler = NULL; //[MYJ] here this default handler can be changed?
 #define ENC_VEH_POINTER(x)  (uintptr_t)(x) ^ g_veh_cookie
 #define DEC_VEH_POINTER(x)  (sgx_exception_handler_t)((x) ^ g_veh_cookie)
 extern int g_aexnotify_supported;
@@ -362,6 +362,7 @@ extern "C" __attribute__((regparm(1))) void internal_handle_exception(sgx_except
         sgx_pfinfo* pfinfo = (sgx_pfinfo*)(&info->exinfo);
         if(SGX_MM_EXCEPTION_CONTINUE_EXECUTION == g_mm_pfhandler(pfinfo))
         {
+            //[MYJ] HERE is the only place pfhandler is invoked!
             //instruction triggering the exception will be executed again.
            goto exception_handling_end;
         }

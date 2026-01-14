@@ -95,7 +95,7 @@ static bool create_enclave(secs_t *secs)
     return true;
 }
 
-static bool add_enclave_page(secs_t *secs)
+static bool add_enclave_page(secs_t *secs) // [MYJ] Can be used
 {
     assert(secs != NULL);
 

@@ -243,6 +243,7 @@ typedef struct {
 #define SHT_HIUSER	0xffffffff	/*  specific indexes */
 
 /* Section names */
+//[MYJ]
 #define ELF_BSS         ".bss"		/* uninitialized data */
 #define ELF_DATA        ".data"		/* initialized data */
 #define ELF_DEBUG       ".debug"	/* debug */

@@ -132,6 +132,7 @@ static inline bool can_modify(IN const char* const sec_name, bool debug)
      * non_ip_sec_names is an array of names of sections that must remain plain text
      * to enable enclave signing and loading flows
      */
+    //[MYJ] Those should be initially loaded
     static char const* const non_ip_sec_names[NUM_NON_IP_OR_DEBUG_SEC_NAMES] = 
     {
         ".shstrtab",             // Sections' names string table. Pointed by e_shstrndx

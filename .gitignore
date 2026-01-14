@@ -1,3 +1,6 @@
+# common 
+.vscode/
+
 #object file
 *.o
 
@@ -15,8 +18,11 @@
 *_t.h
 
 #output files
+/linux/installer/common/sdk
 /build/
 /linux/installer/bin/*.bin
+/sgxsdk/
+/sdk_orig/
 
 # files downloaded in preparation phase
 BSD-3-Clause.txt
@@ -44,3 +50,13 @@ external/cbor/untrusted
 external/rdrand/src/config.*
 external/rdrand/src/Makefile
 external/rdrand/src/test
+
+# app make generated files
+.config_HW_DEBUG_x64
+app
+app.asm
+enclave.asm
+
+Enclave_private_test.pem
+
+SampleEnclaveFork
