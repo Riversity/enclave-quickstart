@@ -79,6 +79,9 @@ public:
     // Get a vector of sections to be loaded
     virtual const std::vector<Section *>& get_sections() const = 0;
 
+    // [cjh] Get the  section
+    virtual const Section * get_core_section_by_name(const char* name) const = 0;
+
     // Get the TLS section
     virtual const Section* get_tls_section() const = 0;
 

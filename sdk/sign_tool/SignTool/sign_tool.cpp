@@ -42,7 +42,7 @@
 */
 #include "arch.h"
 #include "elf64parser.h"
-#include "enclave_sections.h"
+#include "sgx_sections.h"
 #include "metadata.h"
 #include "manage_metadata.h"
 #include "openssl/evp.h"
@@ -466,30 +466,6 @@ static bool measure_enclave(uint8_t *hash, const char *dllpath, const char *fips
     }
 
     return res;
-}
-
-static bool write_hash_muse_to_file(const uint8_t *hash, const char *outpath)
-{
-    assert(hash != NULL && outpath != NULL);
-
-    std::ostringstream oss;
-    oss << std::hex << std::setfill('0');
-    for (size_t i = 0; i < SGX_HASH_SIZE; ++i)
-    {
-        oss << std::setw(2) << static_cast<unsigned int>(hash[i]);
-    }
-    oss << "\n";
-
-    const std::string data = oss.str();
-    uint8_t *buf = reinterpret_cast<uint8_t *>(const_cast<char *>(data.data()));
-    if(write_data_to_file(outpath, std::ios::out | std::ios::binary | std::ios::trunc, buf, data.size()) == false)
-    {
-        return false;
-    }
-
-    printf("Enclave hash (MRENCLAVE): %s", data.c_str());
-    printf("Hash saved to %s\n", outpath);
-    return true;
 }
 
 //fill_enclave_css()
@@ -1700,7 +1676,7 @@ int main(int argc, char* argv[])
     if(mode == GENHASH)
     {
         
-        if(hash_muse_sections(path[OUTPUT], ) == false)
+        if(hash_muse_sections(path[DLL], path[OUTPUT]) == false)
         {
             se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
             goto clear_return;
