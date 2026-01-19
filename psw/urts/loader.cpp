@@ -706,7 +706,7 @@ int CLoader::build_secs(sgx_attributes_t * const secs_attr, sgx_config_id_t *con
 int CLoader::build_hash_pages()
 {
     int ret = SGX_SUCCESS;
-    const Section* hash_section = m_parser.get_core_section_by_name("hash");
+    const Section* hash_section = m_parser.get_core_section_by_name("HASH");
     if (hash_section == NULL) 
     {
         return SGX_ERROR_INVALID_ENCLAVE;

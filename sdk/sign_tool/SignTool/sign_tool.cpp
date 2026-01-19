@@ -164,12 +164,12 @@ sgx_status_t hash_muse_page(
     }
 
     // <page_va, hash> -> muse_hash + offset
-    struct muse_page_hash page_hash;
+    muse_page_hash_t page_hash;
     page_hash.page_va = page_va;
     memcpy_s(page_hash.hash, sizeof(page_hash.hash), hash, sizeof(hash));
     
     // after collect near 4k write to do 1
-    if(buf_offset + sizeof(struct muse_page_hash) > MUSE_PAGE_SIZE) {
+    if(buf_offset + sizeof(muse_page_hash_t) > MUSE_PAGE_SIZE) {
         // write to file
         write_data_to_file(file_name, std::ios::binary|std::ios::out|std::ios::app, *buf, buf_offset, (long)muse_buf_offset);
         buf_offset = 0;
@@ -178,9 +178,9 @@ sgx_status_t hash_muse_page(
     }  
     // copy to buf
     // TODO muse offset
-    memcpy_s(reinterpret_cast<uint8_t*>(*buf) + buf_offset, sizeof(struct muse_page_hash),
-        reinterpret_cast<uint8_t*>(&page_hash), sizeof(struct muse_page_hash));
-    buf_offset += sizeof(struct muse_page_hash);
+    memcpy_s(reinterpret_cast<uint8_t*>(*buf) + buf_offset, sizeof(muse_page_hash_t),
+        reinterpret_cast<uint8_t*>(&page_hash), sizeof(muse_page_hash_t));
+    buf_offset += sizeof(muse_page_hash_t);
     return SGX_SUCCESS;
 }
 
@@ -225,7 +225,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
     std::vector<std::pair<uint64_t, uint64_t>> core_interval = elf_parser->get_core_intervals();
     
     // get hash_section
-    const Section* hash_section = elf_parser->get_core_section_by_name(".sgx_hash");
+    const Section* hash_section = elf_parser->get_core_section_by_name("HASH");
 
     if(hash_section == NULL) {
         se_trace(SE_TRACE_ERROR, "No .sgx_hash section found\n");

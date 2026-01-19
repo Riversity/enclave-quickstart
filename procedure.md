@@ -56,13 +56,18 @@
     - [developer guides page 23](https://download.01.org/intel-sgx/latest/linux-latest/docs/Intel%20SGX%20Developer%20Reference%20for%20Linux%20OS.pdf)
     -  the <DisableDebug> configuration parameter should to 0 in config.xml
     - Debug parameter to 1 in the sgx_create_enclave(…) that creates the enclave.
-  - ? No debugging symbols found in /data1/cjh/enclave-quickstart/sdk/sign_tool/SignTool/sgx_sign
+  - No debugging symbols found in /data1/cjh/enclave-quickstart/sdk/sign_tool/SignTool/sgx_sign
     - rebuild sdk with $DEBUG=1$
-
-    
-    
-  - step to exceptional function: 
-  - line 333, load_enclave 
+    - sdk_install_pkg 
+- .sgx_core not found
+  - it's in urts (OUTSIDE Enclave)
+  - inside enclave EENTER execution chain
+    - URTS sets up AEP and issues EENTER
+    - tRTS
+      - enter_enclave(),do_init_enclave(),  do_oret() sdk/trts/trts_nsp.cpp
+      - do_ecall() sdk/trts/trts_ecall.cpp
+      - trts_handle_exception() sdk/trts/trts_veh.cpp select the actual action
+      - Enclave EEXIT returns to URTS glue, runs sgx_ocall, then re-EENTER to resume
 
     
       
