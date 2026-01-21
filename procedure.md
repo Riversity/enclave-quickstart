@@ -72,10 +72,26 @@
     
       
 
+- hash not found
+  - makefile.source 
+    - sgx_sections:  libsgx_sections.a
+    - like mage chagne sdk/Makefile.source, sdk/section/Makefile, sdk/Makefile.opt_lib(not found?)
+    
 ## useful cmd
 
 find ./external -name '*.sh' -print0 | xargs -0 chmod +x
 
+- rebuild SDK and make SampleEnclave
+  - make DEBUG=1 sdk_install_pkg >119build.log 2>&1 -j$(nproc)
+  - ./linux/installer/bin/sgx_linux_...
+  - source /data1/cjh/debug/1.20/sgxsdk/environment
+  - cd SampleCode/SampleEnclave
+  - make >enclave.log 2>&1
+- sgx_hash not found!
+  - .sgx_hash[get_section elfparser.cpp:82] section [0] : sh_addr = 0, sh_size = 0, sh_offset = 0, sh_name = 0
+  - BOM: linux/installer/common/sdk/BOMs
+    - copy .a library to target directory
+    - [mage commit](https://github.com/donnod/linux-sgx-mage/commit/0ab3292142d8f1a25581548ab7c0ae550c010578#diff-4f035d05f4a53c37900f9154f70405332f8af7ff7caf98f2ac6652ef10288159)
 
 
 
