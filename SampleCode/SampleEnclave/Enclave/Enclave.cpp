@@ -34,11 +34,17 @@
 #include <stdarg.h>
 #include <stdio.h> /* vsnprintf */
 #include <string.h>
+#include <sgx_sections.h>
+
+
 
 /* 
  * printf: 
  *   Invokes OCALL to display the enclave buffer to the terminal.
  */
+// keep sgx_hash_sec_buf referenced to avoid being optimized out
+volatile const uint8_t* keep = get_hash_sec_ptr();
+
 int printf(const char* fmt, ...)
 {
     char buf[BUFSIZ] = { '\0' };

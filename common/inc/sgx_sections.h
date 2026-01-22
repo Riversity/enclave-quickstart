@@ -16,12 +16,12 @@ typedef struct _muse_page_hash_t {
     uint8_t  hash[32];  // SHA256
 } muse_page_hash_t;
 
+typedef struct _sgx_hash_section_t {
+    uint64_t num_entries;
+    muse_page_hash_t entries[]; // variable length array
+} sgx_hash_section_t;
 
-/*
-    // enum { _muse_hash_count = (SGX_MUSE_SIZE) / (MUSE_PAGE_SIZE) };
-    defined by user
-    // extern const struct muse_page_hash muse_hash[_muse_hash_count];
-*/
+// Declaration only; definition with section/used/aligned attributes lives in sdk/section/sgx_sections.cpp
+extern const uint8_t sgx_hash_sec_buf[SGX_HASH_SEC_SIZE];
 
-// ask for a sgx_muse_hash_max_size/page_size bytes SGX_HASH section 
-// to hold all page hashes
+const uint8_t* get_hash_sec_ptr(); // returns sgx_hash_sec_buf
