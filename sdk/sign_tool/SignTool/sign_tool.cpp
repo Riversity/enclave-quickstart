@@ -40,6 +40,7 @@
 *     Defines the entry point for the application.
 *
 */
+
 #include "arch.h"
 #include "elf64parser.h"
 #include "sgx_sections.h"
@@ -50,6 +51,7 @@
 #include "enclave_creator_sign.h"
 #include "section.h"
 #include "sgx_report.h"
+#include "util.h"
 #include "util_st.h"
 
 #include "se_trace.h"
@@ -151,14 +153,14 @@ static bool is_in_core_interval(uint64_t page_start, uint64_t page_end,
 
 sgx_status_t hash_muse_page(
     const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
-    uint8_t** buf, uint64_t buf_offset, uint64_t muse_buf_offset, const char* file_name
+    uint8_t** buf, uint64_t buf_offset, uint64_t& muse_buf_offset, const char* file_name
     )
 {
     sgx_status_t status = SGX_SUCCESS;
     uint8_t hash[32]; // SHA256 size
     
     // Calculate SHA256 hash of the page data
-    status = sgx_EVP_Digest(EVP_sha256(), page_data, MUSE_PAGE_SIZE, hash, digest_len);
+    status = sgx_EVP_Digest(EVP_sha256(), page_data, SE_PAGE_SIZE, hash, digest_len);
     if (status != SGX_SUCCESS) {
         return status;
     }
@@ -169,15 +171,15 @@ sgx_status_t hash_muse_page(
     memcpy_s(page_hash.hash, sizeof(page_hash.hash), hash, sizeof(hash));
     
     // after collect near 4k write to do 1
-    if(buf_offset + sizeof(muse_page_hash_t) > MUSE_PAGE_SIZE) {
+    if(buf_offset + sizeof(muse_page_hash_t) > SE_PAGE_SIZE) {
         // write to file
         write_data_to_file(file_name, std::ios::binary|std::ios::out|std::ios::app, *buf, buf_offset, (long)muse_buf_offset);
+        muse_buf_offset += buf_offset;
         buf_offset = 0;
         delete *buf;
-        *buf = new uint8_t[MUSE_PAGE_SIZE];
+        *buf = new uint8_t[SE_PAGE_SIZE];
     }  
     // copy to buf
-    // TODO muse offset
     memcpy_s(reinterpret_cast<uint8_t*>(*buf) + buf_offset, sizeof(muse_page_hash_t),
         reinterpret_cast<uint8_t*>(&page_hash), sizeof(muse_page_hash_t));
     buf_offset += sizeof(muse_page_hash_t);
@@ -206,10 +208,9 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
 
     // Parse enclave
     std::unique_ptr<BinParser> parser(binparser::get_parser(mh->base_addr, (size_t)file_size));
-    ElfParser* elf_parser = dynamic_cast<ElfParser*>(parser.get());
     assert(parser != NULL);
 
-    sgx_status_t status = elf_parser->run_parser();
+    sgx_status_t status = parser->run_parser();
     if (status != SGX_SUCCESS)
     {
         se_trace(SE_TRACE_ERROR, INVALID_ENCLAVE_ERROR);
@@ -219,13 +220,13 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
 
     // (elfparser.h get_sections without core and calculate hash of them)
 
-    std::vector<Section *> sections = elf_parser->get_sections();
+    std::vector<Section *> sections = parser->get_sections();
     
     // rule out core_sections -> 2 interval
-    std::vector<std::pair<uint64_t, uint64_t>> core_interval = elf_parser->get_core_intervals();
+    std::vector<std::pair<uint64_t, uint64_t>> core_interval = parser->get_core_intervals();
     
     // get hash_section
-    const Section* hash_section = elf_parser->get_core_section_by_name("HASH");
+    const Section* hash_section = parser->get_core_section_by_name("HASH");
 
     if(hash_section == NULL) {
         se_trace(SE_TRACE_ERROR, "No .sgx_hash section found\n");
@@ -233,37 +234,49 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
         return false;
     }
 
+    
     // hash_section muse hash start address
-    uint64_t muse_buf_offset = hash_section->get_rva(); 
-    // create a 4k buffer ready to fill in the file hash.bin
+    uint64_t muse_buf_offset = hash_section->get_rva() + sizeof(uint64_t); // skip num_entries 
+    // create a 4k buffer ready to fill in the file enclave_tmp.so
     uint8_t* buf = new uint8_t[SE_PAGE_SIZE];
     uint64_t buf_offset = 0;
     unsigned int digest_len = SGX_HASH_SIZE;
+    uint64_t hashed_page_start = UINT64_MAX; // store hashed page start address
+    uint64_t num_hashed_pages = 0;
 
     for(Section* sec: sections) {
         // 
         const void *source = sec->raw_data();
-        uint64_t sec_page_offset = sec->get_rva();
-        uint64_t sec_page_end = sec_page_offset + sec->virtual_size();
-        
+        /* src_offset store offset of ptr source*/
+        uint64_t sec_page_offset = TRIM_TO_PAGE(sec->get_rva());
+        uint64_t sec_page_end = (ROUND_TO_PAGE(sec_page_offset + sec->virtual_size()));// should not exceed the file end
         
         se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_offset);
 
         while(sec_page_offset < sec_page_end) {
             uint64_t page_start = sec_page_offset;
-            uint64_t page_end = page_start + MUSE_PAGE_SIZE;
+            uint64_t page_end = page_start + SE_PAGE_SIZE;
+            
+            // check if page hashed (due to alignment)
+            if(page_start == hashed_page_start) {
+                sec_page_offset += SE_PAGE_SIZE;
+                continue;
+            } else {
+                hashed_page_start = page_start;
+            }
+
             // check if in core interval
             if (is_in_core_interval(page_start, page_end, core_interval)) {
                 sec_page_offset += SE_PAGE_SIZE;
                 continue;
             }
-            
+            num_hashed_pages++;
             /*
-                hash the page content using enclave_protected_key (unforgable)
+                hash the aligned page content using enclave_protected_key (unforgable)
                 written to hash_sections <va, hash>
-            */ 
+            */
             sgx_status_t hash_status = hash_muse_page(
-                reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), sec_page_offset, &digest_len,
+                reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), page_start, &digest_len,
                 &buf, buf_offset, muse_buf_offset, output_file);
             if(hash_status != SGX_SUCCESS) {
                 se_trace(SE_TRACE_ERROR, "Failed to hash section at rva 0x%llx\n", sec_page_offset);
@@ -272,13 +285,15 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
             }
             sec_page_offset += SE_PAGE_SIZE;
         }
+        se_trace(SE_TRACE_DEBUG, "Finished hashing section at rva 0x%llx, size 0x%llx\n", sec->get_rva(), sec->virtual_size()); 
     }
-
     // write remaining buf to file
     if(buf_offset > 0) {
         write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::app, buf, buf_offset, (long)muse_buf_offset);
         delete[] buf;
     }
+    // write num_entries to file head
+    write_data_to_file(output_file, std::ios::binary|std::ios::out, (uint8_t*)&num_hashed_pages, sizeof(uint64_t), (long)hash_section->get_rva());
     return true;
 }
 
@@ -1673,6 +1688,12 @@ int main(int argc, char* argv[])
         se_trace(SE_TRACE_DEBUG, "OSSL FIPS module path: %s\n", fips_module_path);
     }
 
+    if(copy_file(path[DLL], path[OUTPUT]) == false)
+    {
+        se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
+        goto clear_return;
+    }
+
     if(mode == GENHASH)
     {
         
@@ -1683,12 +1704,6 @@ int main(int argc, char* argv[])
         }
         se_trace(SE_TRACE_ERROR, SUCCESS_EXIT);
         res = 0;
-        goto clear_return;
-    }
-
-    if(copy_file(path[DLL], path[OUTPUT]) == false)
-    {
-        se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
         goto clear_return;
     }
 

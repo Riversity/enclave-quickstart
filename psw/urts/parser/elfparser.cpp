@@ -530,10 +530,12 @@ Section* build_core_section_by_name(const uint8_t *start_addr, const ElfW(Ehdr) 
 
     const ElfW(Shdr) *core_shdr = get_section_by_name(elf_hdr, name);
     if (NULL == core_shdr) {
-        se_trace(SE_TRACE_DEBUG, name, "NO CORE %s section found\n");
+        se_trace(SE_TRACE_DEBUG, "NO CORE %s section found\n", name);
         return NULL;
     }
-
+    //  trace section found
+    se_trace(SE_TRACE_DEBUG, "CORE %s section found: addr=0x%lx, size=0x%lx\n",
+             name, (uint64_t)core_shdr->sh_addr, (uint64_t)core_shdr->sh_size);
     si_flags_t sf = SI_FLAGS_RW;
     return new Section(
         GET_PTR(uint8_t, start_addr, core_shdr->sh_offset),
@@ -817,6 +819,8 @@ const Section* ElfParser::get_core_section_by_name(const char* name) const
     if (strcmp(name, "HASH") == 0)
         return m_hash_section;
 
+    SE_TRACE_DEBUG("Unknown core section name: %s\n", name);
+    
     return NULL;
 }
 
