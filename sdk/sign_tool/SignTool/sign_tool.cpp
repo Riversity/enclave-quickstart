@@ -140,17 +140,6 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
     return true;
 }
 
-// generate content for hash_section
-static bool is_in_core_interval(uint64_t page_start, uint64_t page_end,
-                const std::vector<std::pair<uint64_t, uint64_t>> &core_intervals)
-    {
-        for (const auto &interval : core_intervals) {
-            if (page_start >= interval.first && page_end <= interval.second)
-                return true;
-        }
-        return false;
-    }
-
 sgx_status_t hash_muse_page(
     const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
     uint8_t** buf, uint64_t buf_offset, uint64_t& muse_buf_offset, const char* file_name
@@ -184,6 +173,37 @@ sgx_status_t hash_muse_page(
         reinterpret_cast<uint8_t*>(&page_hash), sizeof(muse_page_hash_t));
     buf_offset += sizeof(muse_page_hash_t);
     return SGX_SUCCESS;
+}
+
+void test_data_written_to_file(const char* file_name, uint64_t rva, std::ios::openmode mode = std::ios::in | std::ios::binary)
+{
+    se_file_handle_t fh = open_file(file_name);
+    if (fh == THE_INVALID_HANDLE)
+    {
+        se_trace(SE_TRACE_ERROR, OPEN_FILE_ERROR, file_name);
+        return;
+    }
+    off_t file_size = 0;
+    std::unique_ptr<map_handle_t, void (*)(map_handle_t*)> mh(map_file(fh, &file_size), unmap_file);
+    if (!mh)
+    {
+        close_handle(fh);
+        return;
+    }
+    // read hash_section and print it
+    const uint8_t* base_addr = mh->base_addr;
+    const uint64_t* num_entries_ptr = GET_PTR(const uint64_t, base_addr, rva);
+    uint64_t num_entries = *num_entries_ptr;
+    se_trace(SE_TRACE_DEBUG, "Number of hashed pages written: %llu\n", num_entries);
+    muse_page_hash_t* page_hash_ptr = GET_PTR(muse_page_hash_t, base_addr, rva + sizeof(uint64_t));
+    for(uint64_t i = 0; i < num_entries; i++) {
+        se_trace(SE_TRACE_DEBUG, "Hashed Page VA: 0x%llx, Hash: ", page_hash_ptr[i].page_va);
+        for(unsigned int j = 0; j < SGX_HASH_SIZE; j++) {
+            se_trace(SE_TRACE_DEBUG, "%02x", page_hash_ptr[i].hash[j]);
+        }
+        se_trace(SE_TRACE_DEBUG, "\n");
+    }
+    close_handle(fh);
 }
 
 static bool hash_muse_sections(const char *dllpath, const char* output_file)
@@ -222,9 +242,6 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
 
     std::vector<Section *> sections = parser->get_sections();
     
-    // rule out core_sections -> 2 interval
-    std::vector<std::pair<uint64_t, uint64_t>> core_interval = parser->get_core_intervals();
-    
     // get hash_section
     const Section* hash_section = parser->get_core_section_by_name("HASH");
 
@@ -251,11 +268,11 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
         uint64_t sec_page_offset = TRIM_TO_PAGE(sec->get_rva());
         uint64_t sec_page_end = (ROUND_TO_PAGE(sec_page_offset + sec->virtual_size()));// should not exceed the file end
         
+
         se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_offset);
 
         while(sec_page_offset < sec_page_end) {
             uint64_t page_start = sec_page_offset;
-            uint64_t page_end = page_start + SE_PAGE_SIZE;
             
             // check if page hashed (due to alignment)
             if(page_start == hashed_page_start) {
@@ -266,7 +283,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
             }
 
             // check if in core interval
-            if (is_in_core_interval(page_start, page_end, core_interval)) {
+            if (parser->is_in_core_interval(page_start)) {
                 sec_page_offset += SE_PAGE_SIZE;
                 continue;
             }
@@ -294,6 +311,8 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
     }
     // write num_entries to file head
     write_data_to_file(output_file, std::ios::binary|std::ios::out, (uint8_t*)&num_hashed_pages, sizeof(uint64_t), (long)hash_section->get_rva());
+    // test file is written
+    test_data_written_to_file(output_file, (uint64_t)hash_section->get_rva(), std::ios::binary|std::ios::in);
     return true;
 }
 
