@@ -34,11 +34,14 @@
 #include "se_memcpy.h"
 #include "global_data.h"
 #include "metadata.h"
+#include <cstdint>
 #include <sys/mman.h>
 #include <vector>
 #include <tuple>
+#include <algorithm>
 
 namespace {
+
 /** the callback function to filter a section.
  *
  * @shstrtab:  the section header string table
@@ -559,7 +562,6 @@ bool build_regular_sections(const uint8_t* start_addr,
 
     core_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_core");
     hash_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_hash");
-    
     if (get_meta_property(start_addr, elf_hdr, metadata_offset, metadata_block_size) == false)
         return false;
     
@@ -700,10 +702,12 @@ sgx_status_t ElfParser::run_parser()
         SE_TRACE_ERROR("ctor section incorrect\n");
         return SGX_ERROR_INVALID_ENCLAVE;
     }
-    
     /* build regular sections */
     if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size))
+    {
+        build_validate_ranges(m_valid_ranges);
         return SGX_SUCCESS;
+    }
     else {
         SE_TRACE_ERROR("Regular sections incorrect\n");
         return SGX_ERROR_INVALID_ENCLAVE;
@@ -784,28 +788,121 @@ const std::vector<Section *>& ElfParser::get_sections() const
     return m_sections;
 }
 
+void ElfParser::build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>& ranges)
+{
+    ranges.clear();
+    m_core_ranges.clear(); 
+    if (m_len < sizeof(ElfW(Ehdr))) return;
+
+    std::vector<CoreRange> raw_ranges;
+    
+    const ElfW(Ehdr) *elf_hdr = (const ElfW(Ehdr) *)m_start_addr;
+    const ElfW(Phdr) *prg_hdr = GET_PTR(ElfW(Phdr), elf_hdr, elf_hdr->e_phoff);
+
+    // Iterate PT_LOAD segments as the single source for core ranges
+    for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++prg_hdr) {
+        if (prg_hdr->p_type == PT_LOAD) {
+            uint64_t vaddr = prg_hdr->p_vaddr;
+            uint64_t offset = prg_hdr->p_offset;
+            uint32_t p_flags = prg_hdr->p_flags;
+
+            // Map ELF flags to SGX SI_FLAGS
+            // ELF: PF_X(1), PF_W(2), PF_R(4)
+            // SGX: SI_FLAG_R(1), SI_FLAG_W(2), SI_FLAG_X(4), SI_FLAG_REG(Reg Page)
+            uint64_t flags = SI_FLAG_REG;
+            if (p_flags & PF_R) flags |= SI_FLAG_R;
+            if (p_flags & PF_W) flags |= SI_FLAG_W;
+            if (p_flags & PF_X) flags |= SI_FLAG_X;
+
+            uint64_t aligned_start = TRIM_TO_PAGE(vaddr);
+            // Handling Data vs BSS within PT_LOAD
+            uint64_t file_limit_vaddr = vaddr + prg_hdr->p_filesz;
+            uint64_t mem_limit_vaddr = vaddr + prg_hdr->p_memsz;
+            
+            uint64_t aligned_file_limit = ROUND_TO_PAGE(file_limit_vaddr);
+            uint64_t aligned_mem_limit = ROUND_TO_PAGE(mem_limit_vaddr);
+            
+            // Range 1: Content from File
+            if (aligned_file_limit > aligned_start) {
+                CoreRange range;
+                range.rva = aligned_start;
+                range.size = aligned_file_limit - aligned_start;
+                range.flags = flags;
+                range.has_content = true;
+
+                uint64_t trim = vaddr - aligned_start;
+                if (offset >= trim) range.file_offset = offset - trim;
+                else range.file_offset = 0;
+
+                raw_ranges.push_back(range);
+            }
+            
+            // Range 2: Zero Filled (BSS)
+            if (aligned_mem_limit > aligned_file_limit) {
+                CoreRange range;
+                range.rva = aligned_file_limit;
+                range.size = aligned_mem_limit - aligned_file_limit;
+                range.flags = flags;
+                range.has_content = false;
+                range.file_offset = 0; // consistent 0 for no content
+                
+                raw_ranges.push_back(range);
+            }
+        }
+    }
+
+    if (raw_ranges.empty()) return;
+
+    // No clipping or merging; retain raw order.
+    for (const auto& raw : raw_ranges) {
+        m_core_ranges.push_back(raw);
+    }
+
+    // Populate backward-compatible ranges (just RVA pairs)
+    for(const auto& cr : m_core_ranges) {
+        ranges.push_back(std::make_pair(cr.rva, cr.rva + cr.size));
+    }
+
+    // print ranges
+    for (const auto& r : ranges) {
+        SE_TRACE_DEBUG("Core Range: [0x%lx - 0x%lx)\n", r.first, r.second);
+    }
+}
+
+bool ElfParser::is_in_core_interval(uint64_t page_start) const
+{
+    uint64_t page_size = SE_PAGE_SIZE; 
+    uint64_t page_end = page_start + page_size;
+
+    // Check m_valid_ranges (File Offsets)
+    for (const auto& r : m_valid_ranges) {
+        if (std::max(r.first, page_start) < std::min(r.second, page_end)) {
+            return true;
+        }
+    }
+
+    // Check Core/Hash Sections
+    auto check_section = [&](const Section* sec) {
+        if (!sec) return false;
+        // Calculate file offset
+        uint64_t sec_start = (uint64_t)(sec->raw_data() - m_start_addr);
+        uint64_t sec_end = sec_start + sec->raw_data_size();
+
+        if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
+            return true;
+        }
+        return false;
+    };
+
+    if (check_section(m_core_section)) return true;
+    if (check_section(m_hash_section)) return true;
+
+    return false;
+}
+
 const Section* ElfParser::get_tls_section() const
 {
     return m_tls_section;
-}
-
-const std::vector<std::pair<uint64_t, uint64_t>> ElfParser::get_core_intervals() const
-{
-    std::vector<std::pair<uint64_t, uint64_t>> intervals;
-
-    if (m_core_section != NULL)
-    {
-        intervals.push_back(std::make_pair(m_core_section->get_rva(),
-                                           m_core_section->get_rva() + m_core_section->virtual_size()));
-    }
-
-    if (m_hash_section != NULL)
-    {
-        intervals.push_back(std::make_pair(m_hash_section->get_rva(),
-                                           m_hash_section->get_rva() + m_hash_section->virtual_size()));
-    }
-
-    return intervals;
 }
 
 const Section* ElfParser::get_core_section_by_name(const char* name) const

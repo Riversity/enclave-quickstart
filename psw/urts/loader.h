@@ -80,6 +80,8 @@ private:
     
     int build_core_pages();
     int build_hash_pages();
+    int build_core_valid_ranges();
+    int build_core_sections();
     // int build_muse_pages();
     bool is_relocation_page(const uint64_t rva, std::vector<uint8_t> *bitmap);
 

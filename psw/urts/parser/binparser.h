@@ -58,6 +58,18 @@ typedef struct _enclave_diff_info_t
 {
 } enclave_diff_info_t;
 
+struct CoreRange {
+    uint64_t rva;
+    uint64_t size;
+    uint64_t flags; // SI_FLAGS_R/W/X
+    uint64_t file_offset; // File offset for content
+    bool has_content; // True if data from file, False if zero-filled
+
+    bool operator<(const CoreRange& other) const {
+        return rva < other.rva;
+    }
+};
+
 class BinParser {
 public:
     virtual ~BinParser() {}
@@ -81,7 +93,9 @@ public:
 
     // [cjh] Get the core or hash section
     virtual const Section * get_core_section_by_name(const char* name) const = 0;
-    virtual const std::vector<std::pair<uint64_t, uint64_t>> get_core_intervals() const = 0;
+    virtual bool is_in_core_interval(uint64_t page_start) const = 0;
+    virtual const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const = 0;
+    virtual const std::vector<CoreRange>& get_core_load_ranges() const = 0;
 
     // Get the TLS section
     virtual const Section* get_tls_section() const = 0;
