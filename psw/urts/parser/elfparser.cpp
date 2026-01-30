@@ -644,7 +644,7 @@ const Section* get_max_rva_section(const std::vector<Section*> sections)
 
 ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len)
     :m_start_addr(start_addr), m_len(len), m_bin_fmt(BF_UNKNOWN),
-     m_tls_section(NULL), m_core_section(NULL),
+     m_tls_section(NULL), m_core_section(NULL), m_hash_section(NULL),
      m_metadata_offset(0), m_metadata_block_size(0)
 {
     memset(&m_dyn_info, 0, sizeof(m_dyn_info));
@@ -791,87 +791,126 @@ const std::vector<Section *>& ElfParser::get_sections() const
 void ElfParser::build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>& ranges)
 {
     ranges.clear();
-    m_core_ranges.clear(); 
     if (m_len < sizeof(ElfW(Ehdr))) return;
 
-    std::vector<CoreRange> raw_ranges;
-    
+    std::vector<std::pair<uint64_t, uint64_t>> raw_ranges;
     const ElfW(Ehdr) *elf_hdr = (const ElfW(Ehdr) *)m_start_addr;
+
+    // 1. ELF Header
+    raw_ranges.push_back(std::make_pair(0, sizeof(ElfW(Ehdr))));
+
+    // 2. Program Headers
+    if (elf_hdr->e_phoff != 0 && elf_hdr->e_phnum != 0) {
+        raw_ranges.push_back(std::make_pair(elf_hdr->e_phoff, elf_hdr->e_phoff + elf_hdr->e_phnum * elf_hdr->e_phentsize));
+    }
+
+    // 3. Section Headers
+    if (elf_hdr->e_shoff != 0 && elf_hdr->e_shnum != 0) {
+        raw_ranges.push_back(std::make_pair(elf_hdr->e_shoff, elf_hdr->e_shoff + elf_hdr->e_shnum * elf_hdr->e_shentsize));
+    }
+
+    // 4. Section Header String Table
+    if (elf_hdr->e_shstrndx != SHN_UNDEF && elf_hdr->e_shstrndx < elf_hdr->e_shnum) {
+         const ElfW(Shdr) *shdr = GET_PTR(ElfW(Shdr), elf_hdr, elf_hdr->e_shoff);
+         const ElfW(Shdr) *strtab_shdr = &shdr[elf_hdr->e_shstrndx];
+         raw_ranges.push_back(std::make_pair(strtab_shdr->sh_offset, strtab_shdr->sh_offset + strtab_shdr->sh_size));
+    }
+
+    // 5. Dynamic Segment & Tables
     const ElfW(Phdr) *prg_hdr = GET_PTR(ElfW(Phdr), elf_hdr, elf_hdr->e_phoff);
+    const ElfW(Dyn) *dyn_start = NULL;
+    size_t dyn_size = 0;
 
-    // Iterate PT_LOAD segments as the single source for core ranges
-    for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++prg_hdr) {
-        if (prg_hdr->p_type == PT_LOAD) {
-            uint64_t vaddr = prg_hdr->p_vaddr;
-            uint64_t offset = prg_hdr->p_offset;
-            uint32_t p_flags = prg_hdr->p_flags;
-
-            // Map ELF flags to SGX SI_FLAGS
-            // ELF: PF_X(1), PF_W(2), PF_R(4)
-            // SGX: SI_FLAG_R(1), SI_FLAG_W(2), SI_FLAG_X(4), SI_FLAG_REG(Reg Page)
-            uint64_t flags = SI_FLAG_REG;
-            if (p_flags & PF_R) flags |= SI_FLAG_R;
-            if (p_flags & PF_W) flags |= SI_FLAG_W;
-            if (p_flags & PF_X) flags |= SI_FLAG_X;
-
-            uint64_t aligned_start = TRIM_TO_PAGE(vaddr);
-            // Handling Data vs BSS within PT_LOAD
-            uint64_t file_limit_vaddr = vaddr + prg_hdr->p_filesz;
-            uint64_t mem_limit_vaddr = vaddr + prg_hdr->p_memsz;
-            
-            uint64_t aligned_file_limit = ROUND_TO_PAGE(file_limit_vaddr);
-            uint64_t aligned_mem_limit = ROUND_TO_PAGE(mem_limit_vaddr);
-            
-            // Range 1: Content from File
-            if (aligned_file_limit > aligned_start) {
-                CoreRange range;
-                range.rva = aligned_start;
-                range.size = aligned_file_limit - aligned_start;
-                range.flags = flags;
-                range.has_content = true;
-
-                uint64_t trim = vaddr - aligned_start;
-                if (offset >= trim) range.file_offset = offset - trim;
-                else range.file_offset = 0;
-
-                raw_ranges.push_back(range);
-            }
-            
-            // Range 2: Zero Filled (BSS)
-            if (aligned_mem_limit > aligned_file_limit) {
-                CoreRange range;
-                range.rva = aligned_file_limit;
-                range.size = aligned_mem_limit - aligned_file_limit;
-                range.flags = flags;
-                range.has_content = false;
-                range.file_offset = 0; // consistent 0 for no content
-                
-                raw_ranges.push_back(range);
-            }
+    for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++prg_hdr)
+    {
+        if (PT_DYNAMIC == prg_hdr->p_type) {
+             raw_ranges.push_back(std::make_pair(prg_hdr->p_offset, prg_hdr->p_offset + prg_hdr->p_filesz));
+             dyn_start = GET_PTR(ElfW(Dyn), elf_hdr, prg_hdr->p_offset);
+             dyn_size = prg_hdr->p_filesz;
+             break;
         }
     }
 
+    if (dyn_start) {
+        ElfW(Addr) symtab = 0;
+        ElfW(Addr) strtab = 0; ElfW(Word) strsz = 0;
+        ElfW(Addr) rel = 0;    ElfW(Word) relsz = 0;
+        ElfW(Addr) rela = 0;   ElfW(Word) relasz = 0;
+        ElfW(Addr) jmprel = 0; ElfW(Word) pltrelsz = 0;
+
+        const ElfW(Dyn) *dyn = dyn_start;
+        const ElfW(Dyn) *dyn_end_ptr = GET_PTR(ElfW(Dyn), dyn_start, dyn_size);
+
+        while(dyn < dyn_end_ptr && dyn->d_tag != DT_NULL) {
+             switch(dyn->d_tag) {
+                 case DT_SYMTAB: symtab = dyn->d_un.d_ptr; break;
+                 case DT_STRTAB: strtab = dyn->d_un.d_ptr; break;
+                 case DT_STRSZ:  strsz = (ElfW(Word))dyn->d_un.d_val; break;
+                 case DT_REL:    rel = dyn->d_un.d_ptr; break;
+                 case DT_RELSZ:  relsz = (ElfW(Word))dyn->d_un.d_val; break;
+                 case DT_RELA:   rela = dyn->d_un.d_ptr; break;
+                 case DT_RELASZ: relasz = (ElfW(Word))dyn->d_un.d_val; break;
+                 case DT_JMPREL: jmprel = dyn->d_un.d_ptr; break;
+                 case DT_PLTRELSZ: pltrelsz = (ElfW(Word))dyn->d_un.d_val; break;
+             }
+             dyn++;
+        }
+
+        auto add_range = [&](ElfW(Addr) addr, uint64_t size) {
+             if (addr == 0) return;
+             const ElfW(Shdr) *s = get_section_by_addr(elf_hdr, addr);
+             if (s) {
+                 uint64_t bytes = (size > 0 && size < s->sh_size) ? size : s->sh_size;
+                 raw_ranges.push_back(std::make_pair(s->sh_offset, s->sh_offset + bytes));
+             }
+        };
+
+        add_range(symtab, 0); 
+        add_range(strtab, strsz);
+        add_range(rel, relsz);
+        add_range(rela, relasz);
+        add_range(jmprel, pltrelsz);
+    }
+    
+    // Sort and Merge
     if (raw_ranges.empty()) return;
 
-    // No clipping or merging; retain raw order.
-    for (const auto& raw : raw_ranges) {
-        m_core_ranges.push_back(raw);
-    }
+    std::sort(raw_ranges.begin(), raw_ranges.end());
 
-    // Populate backward-compatible ranges (just RVA pairs)
-    for(const auto& cr : m_core_ranges) {
-        ranges.push_back(std::make_pair(cr.rva, cr.rva + cr.size));
-    }
+    uint64_t current_start = raw_ranges[0].first;
+    uint64_t current_end = raw_ranges[0].second;
 
-    // print ranges
+    for (size_t i = 1; i < raw_ranges.size(); ++i) {
+        uint64_t next_start = raw_ranges[i].first;
+        uint64_t next_end = raw_ranges[i].second;
+
+        // Check intersection OR adjacency with gap < SE_PAGE_SIZE
+        // If they overlap or touch: next_start <= current_end
+        // If they have a gap: next_start > current_end. Gap size is (next_start - current_end).
+        if (next_start <= current_end || (next_start - current_end < SE_PAGE_SIZE)) {
+            // Merge
+            if (next_end > current_end) {
+                current_end = next_end;
+            }
+        } else {
+            // Push current and start new
+            ranges.push_back(std::make_pair(current_start, current_end));
+            current_start = next_start;
+            current_end = next_end;
+        }
+    }
+    ranges.push_back(std::make_pair(current_start, current_end));
+
+    // print ranges for debug
+    SE_TRACE_DEBUG("Valid Ranges (File Offsets):\n");
     for (const auto& r : ranges) {
-        SE_TRACE_DEBUG("Core Range: [0x%lx - 0x%lx)\n", r.first, r.second);
+        SE_TRACE_DEBUG("  [0x%lx - 0x%lx)\n", r.first, r.second);
     }
 }
 
 bool ElfParser::is_in_core_interval(uint64_t page_start) const
 {
-    uint64_t page_size = SE_PAGE_SIZE; 
+    uint64_t page_size = SE_PAGE_SIZE;
     uint64_t page_end = page_start + page_size;
 
     // Check m_valid_ranges (File Offsets)

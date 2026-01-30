@@ -142,7 +142,7 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
 
 sgx_status_t hash_muse_page(
     const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
-    uint8_t** buf, uint64_t buf_offset, uint64_t& muse_buf_offset, const char* file_name
+    uint8_t** buf, uint64_t& buf_offset, uint64_t& muse_buf_offset, const char* file_name
     )
 {
     sgx_status_t status = SGX_SUCCESS;
@@ -158,12 +158,19 @@ sgx_status_t hash_muse_page(
     muse_page_hash_t page_hash;
     page_hash.page_va = page_va;
     memcpy_s(page_hash.hash, sizeof(page_hash.hash), hash, sizeof(hash));
-    
+    // print page_hash
+    se_trace(SE_TRACE_DEBUG, "Musepage Hashed VA: 0x%llx, Hash: ", page_hash.page_va);
+    for(unsigned int j = 0; j < *digest_len; j++) {
+        se_trace(SE_TRACE_DEBUG, "%02x", page_hash.hash[j]);
+    }
     // after collect near 4k write to do 1
     if(buf_offset + sizeof(muse_page_hash_t) > SE_PAGE_SIZE) {
         // write to file
-        write_data_to_file(file_name, std::ios::binary|std::ios::out|std::ios::app, *buf, buf_offset, (long)muse_buf_offset);
+        write_data_to_file(file_name, std::ios::binary|std::ios::out|std::ios::in, *buf, buf_offset, (long)muse_buf_offset);
         muse_buf_offset += buf_offset;
+        // print write log
+        se_trace(SE_TRACE_DEBUG, "Wrote %llu bytes to file %s at offset 0x%llx\n", buf_offset, file_name, muse_buf_offset - buf_offset);
+
         buf_offset = 0;
         delete *buf;
         *buf = new uint8_t[SE_PAGE_SIZE];
@@ -171,11 +178,12 @@ sgx_status_t hash_muse_page(
     // copy to buf
     memcpy_s(reinterpret_cast<uint8_t*>(*buf) + buf_offset, sizeof(muse_page_hash_t),
         reinterpret_cast<uint8_t*>(&page_hash), sizeof(muse_page_hash_t));
+    
     buf_offset += sizeof(muse_page_hash_t);
     return SGX_SUCCESS;
 }
 
-void test_data_written_to_file(const char* file_name, uint64_t rva, std::ios::openmode mode = std::ios::in | std::ios::binary)
+void test_data_written_to_file(const char* file_name, uint64_t rva)
 {
     se_file_handle_t fh = open_file(file_name);
     if (fh == THE_INVALID_HANDLE)
@@ -299,20 +307,20 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
                 se_trace(SE_TRACE_ERROR, "Failed to hash section at rva 0x%llx\n", sec_page_offset);
                 close_handle(fh);
                 return false;
-            }
+            } 
             sec_page_offset += SE_PAGE_SIZE;
         }
         se_trace(SE_TRACE_DEBUG, "Finished hashing section at rva 0x%llx, size 0x%llx\n", sec->get_rva(), sec->virtual_size()); 
     }
     // write remaining buf to file
     if(buf_offset > 0) {
-        write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::app, buf, buf_offset, (long)muse_buf_offset);
+        write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, buf, buf_offset, (long)muse_buf_offset);
         delete[] buf;
     }
     // write num_entries to file head
-    write_data_to_file(output_file, std::ios::binary|std::ios::out, (uint8_t*)&num_hashed_pages, sizeof(uint64_t), (long)hash_section->get_rva());
+    write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, (uint8_t*)&num_hashed_pages, sizeof(uint64_t), (long)hash_section->get_rva());
     // test file is written
-    test_data_written_to_file(output_file, (uint64_t)hash_section->get_rva(), std::ios::binary|std::ios::in);
+    test_data_written_to_file(output_file, (uint64_t)hash_section->get_rva());
     return true;
 }
 

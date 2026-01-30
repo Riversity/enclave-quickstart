@@ -423,8 +423,11 @@ int CLoader::build_pages(const uint64_t start_rva, const uint64_t size, const vo
                          rva, SE_PAGE_SIZE, sinfo.flags, attr);
                 return ret;
             } else {
-                
+                SE_TRACE(SE_TRACE_DEBUG, "add_enclave_page(rva=0x%llx, len=%d, flags=0x%llx, attr=0x%08X) succeeded\n",
+                         rva, SE_PAGE_SIZE, sinfo.flags, attr);
             }
+        } else {
+            SE_TRACE(SE_TRACE_DEBUG, "Skip adding muse interval page at rva=0x%llx\n", rva);
         }
         offset += SE_PAGE_SIZE;
         rva += SE_PAGE_SIZE;
@@ -723,113 +726,63 @@ int build_core_section_given_ptr(const Section* section, sgx_enclave_id_t enclav
 }
 
 // currently 
-int CLoader::build_hash_pages()
-{
-    int ret = SGX_SUCCESS;
-    const Section* hash_section = m_parser.get_core_section_by_name("HASH");
-    if (hash_section == NULL) 
-    {
-        return SGX_ERROR_INVALID_ENCLAVE;
-    }
+// int CLoader::build_hash_pages()
+// {
+//     int ret = SGX_SUCCESS;
+//     const Section* hash_section = m_parser.get_core_section_by_name("HASH");
+//     if (hash_section == NULL) 
+//     {
+//         return SGX_ERROR_INVALID_ENCLAVE;
+//     }
 
-    // imitate build mage pages
-    if(SGX_SUCCESS != (ret = build_core_section_given_ptr(hash_section, (sgx_enclave_id_t)((uintptr_t)m_start_addr))))
-    {
-        SE_TRACE(SE_TRACE_WARNING, "build core section failed\n");
-        return ret;
-    }
-    return ret;
-}
+//     // imitate build mage pages
+//     if(SGX_SUCCESS != (ret = build_core_section_given_ptr(hash_section, (sgx_enclave_id_t)((uintptr_t)m_start_addr))))
+//     {
+//         SE_TRACE(SE_TRACE_WARNING, "build core section failed\n");
+//         return ret;
+//     }
+//     return ret;
+// }
 
-int CLoader::build_core_pages() 
-{
-    // get section by name {.sgx_core}
-    const Section* core_section = m_parser.get_core_section_by_name("CORE");
-    if (core_section == NULL) 
-    {
-        return SGX_ERROR_INVALID_ENCLAVE;
-    }
+// int CLoader::build_core_pages() 
+// {
+//     // get section by name {.sgx_core}
+//     const Section* core_section = m_parser.get_core_section_by_name("CORE");
+//     if (core_section == NULL) 
+//     {
+//         return SGX_ERROR_INVALID_ENCLAVE;
+//     }
 
-    int ret = SGX_SUCCESS;
+//     int ret = SGX_SUCCESS;
 
-    if(SGX_SUCCESS != (ret = build_core_section_given_ptr(core_section, (sgx_enclave_id_t)((uintptr_t)m_start_addr))))
-    {
-        SE_TRACE(SE_TRACE_WARNING, "build core section failed\n");
-        return ret;
-    }
+//     if(SGX_SUCCESS != (ret = build_core_section_given_ptr(core_section, (sgx_enclave_id_t)((uintptr_t)m_start_addr))))
+//     {
+//         SE_TRACE(SE_TRACE_WARNING, "build core section failed\n");
+//         return ret;
+//     }
 
-    return SGX_SUCCESS;    
-}
+//     return SGX_SUCCESS;    
+// }
 
-int CLoader::build_core_valid_ranges()
-{
-    // in m_parser m_valid_range scan vector and add the pages to enclave
-    int ret = SGX_SUCCESS;
-    const std::vector<CoreRange>& core_ranges = m_parser.get_core_load_ranges();
+// int CLoader::build_core_sections()
+// {
+//     // build m_valid_ranges, m_core_section
 
-    if (core_ranges.empty()) {
-        return SGX_SUCCESS;
-    }
+//     int ret = SGX_SUCCESS;
 
-    std::vector<uint8_t> bitmap;
-    if(!m_parser.get_reloc_bitmap(bitmap))
-        return SGX_ERROR_INVALID_ENCLAVE;
+//     if(SGX_SUCCESS != (ret = build_core_valid_ranges()))
+//     {
+//         SE_TRACE(SE_TRACE_WARNING, "build core valid ranges failed\n");
+//         return ret;
+//     }
 
-    for (const auto& range : core_ranges)
-    {  
-        uint64_t cur_rva = range.rva;
-        uint64_t end_rva = range.rva + range.size;
-
-        while (cur_rva < end_rva)
-        {
-            sec_info_t sinfo;
-            memset(&sinfo, 0, sizeof(sinfo));
-            sinfo.flags = range.flags;
-
-            if (is_relocation_page(cur_rva, &bitmap) && !(sinfo.flags & SI_FLAG_W)) {
-                sinfo.flags |= SI_FLAG_W;
-            }
-
-            void* page_src = NULL;
-            if (range.has_content) {
-                uint64_t delta = cur_rva - range.rva;
-                page_src = m_mapped_file_base + range.file_offset + delta;
-            }
-
-            ret = get_enclave_creator()->add_enclave_page(
-                ENCLAVE_ID_IOCTL,
-                page_src,
-                cur_rva,
-                sinfo,
-                ADD_EXTEND_PAGE);
-            if (ret != SGX_SUCCESS)
-                return ret;
-
-            cur_rva += SE_PAGE_SIZE;
-        }
-    }
-    return SGX_SUCCESS;
-}
-
-int CLoader::build_core_sections()
-{
-    // build m_valid_ranges, m_core_section
-
-    int ret = SGX_SUCCESS;
-
-    if(SGX_SUCCESS != (ret = build_core_valid_ranges()))
-    {
-        SE_TRACE(SE_TRACE_WARNING, "build core valid ranges failed\n");
-        return ret;
-    }
-
-    if(SGX_SUCCESS != (ret = build_core_pages()))
-    {
-        SE_TRACE(SE_TRACE_WARNING, "build core pages failed\n");
-        return ret;
-    }
-    return ret;
-}
+//     if(SGX_SUCCESS != (ret = build_core_pages()))
+//     {
+//         SE_TRACE(SE_TRACE_WARNING, "build core pages failed\n");
+//         return ret;
+//     }
+//     return ret;
+// }
 
 
 int CLoader::build_image(SGXLaunchToken * const lc, sgx_attributes_t * const secs_attr, sgx_config_id_t *config_id, sgx_config_svn_t config_svn, le_prd_css_file_t *prd_css_file, sgx_misc_attribute_t * const misc_attr)
@@ -876,11 +829,11 @@ int CLoader::build_image(SGXLaunchToken * const lc, sgx_attributes_t * const sec
         goto fail;
     }
 
-    if(SGX_SUCCESS != (ret = build_core_sections()))
-    {
-        SE_TRACE(SE_TRACE_WARNING, "build core pages failed\n");
-        goto fail;
-    }
+    // if(SGX_SUCCESS != (ret = build_core_sections()))
+    // {
+    //     SE_TRACE(SE_TRACE_WARNING, "build core pages failed\n");
+    //     goto fail;
+    // }
 
     // if(SGX_SUCCESS != (ret = build_hash_pages()))
     // {

@@ -68,7 +68,6 @@ public:
     // [cjh addition] Get the ranges (RVA start, RVA end) to be validated.
     void build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>& ranges);
     const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const { return m_valid_ranges; }
-    const std::vector<CoreRange>& get_core_load_ranges() const { return m_core_ranges; }
     bool is_in_core_interval(uint64_t page_start) const;
 
     // [cjh addition] customized sections (like hash, core)
@@ -115,7 +114,6 @@ private:
     bin_fmt_t              m_bin_fmt;
     std::vector<Section *> m_sections; /* now is muse by default */
     std::vector<std::pair<uint64_t, uint64_t>> m_valid_ranges; // validate ranges
-    std::vector<CoreRange> m_core_ranges;
     const Section*         m_tls_section;
     const Section*         m_core_section; /* enter_enclave and page_fault_handler */
     const Section*         m_hash_section;
