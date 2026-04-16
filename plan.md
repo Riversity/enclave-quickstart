@@ -1,21 +1,40 @@
 # Plan
 
-## 1. implement genhash
-  - makefile add GENHASH command, seg fault 
+## 1. [DONE] implement genhash
+  <!-- - makefile add GENHASH command, seg fault 
     - (due to misused dynamic_cast of parser ptr)
   - [validate_elf_header elfparser.cpp:115] Incorrect magic number 
     - (append file -> in&out mode)
   - hash calc but not written into file
     - number_of_entries correct in file
-    - buf_offset not &, now work properly
+    - buf_offset not &, now work properly -->
+  - [DONE] GENHASH sdk/sign_tool/SignTool/sign_tool.cpp:hash_muse_sections
+  - [TODO] per 2^k pages hash, k input argument
 
-## 2. implement verification in sdk_sections
-  - learn mage use mage_info
-    - sdk_mage store sgx_mage_sec_buf and implement derive_measurement
-  - 
 
-## 3. try to figure out the interaction between code and pf_handler
-  - implement a basic example: trigger PF -> redirect to customized PF handler -> get HASH and verify -> load code
+## 2. [TODO] implement verification in sdk_sections
+  - [DONE] addr: sgx_mage_sec_buf 
+  - [DONE] API: sgx_hash_derive_page_va_hash 
+  - [TODO] original page attr
+
+## 3. [TODO] pf_handler
+  - [DONE] basic flow: 
+    - build_muse_pages: enclave_alloc
+      - [TODO] attr
+        - REG 0x200
+        - R: 0x01 W: 0x02 X: 0x04 
+    - Host-side
+      - sgx_urts_vdso_handler psw/urts/linux/sig_handler.cpp
+        - [TODO] load page data from enclave->get_write_buffer
+    - Enclave-side  
+      - [TODO] internal_handle_exception pf_handler
+      - [TODO] customized_pfhandler
+        - [TODO] get host-side buffer and copy
+        - [TODO] verify attributes? (during alloc)
+        - [TODO] verify content
+        - [TODO] issue eaccept
+
+  <!-- - implement a basic example: trigger PF -> redirect to customized PF handler -> get HASH and verify -> load code
 
   - learn internal_handle_exception
     - Ref: https://deepwiki.com/intel/linux-sgx/3.1-exception-handling
@@ -28,14 +47,14 @@
     - a buffer called in shared space, verified later.
       - use ecall to transmit shared buffer ptr, when launching enclave
     - preserve the map_handle when loading the enclave.
-      - urts_com.h mh = map_file(pfile, &file_size); pfile come from 
+      - urts_com.h mh = map_file(pfile, &file_size); pfile come from  -->
 
 ## Mark create_enclave
-  - TODO
+  - [DONE] 
 
 ## cmds
 
-- first build sgxsdk in current directory
+<!-- - first build sgxsdk in current directory
   - make sdk_install_pkg DEBUG=1 -j$(nproc) >build.log 2>&1
   - 进build.log 最后一行，将 sgxsdk 安装在当前文件夹下
 - 编译整个sdk太慢，为修改减少时间直接编译对应的.a 或.so然后复制进sgxsdk的环境下
@@ -47,4 +66,4 @@
   - cd /data1/cjh/enclave-quickstart/sdk/trts && make clean && make > trts.log && cp ../../build/linux/libsgx_trts.a $SGX_SDK/lib64/libsgx_trts.a
 - check libsgx_urts.so
   - LD_DEBUG=libs ../SampleEnclave/app >lib.log 2>&1
-  - ldd ./app
+  - ldd ./app -->

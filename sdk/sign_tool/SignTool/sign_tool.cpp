@@ -140,6 +140,28 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
     return true;
 }
 
+
+/**
+ 
+
+*/
+
+/**
+ * @brief Hash one enclave page and append its `<page_va, hash>` record to the staging buffer.
+ *
+ * This function computes SHA-256 over one page (`SE_PAGE_SIZE`) and packs the result into
+ * a `muse_page_hash_t` record. When the staging buffer is full, buffered records are flushed
+ * to `file_name` at `muse_buf_offset`, then buffering continues.
+ *
+ * @param page_data       Pointer to one full page of source data.
+ * @param page_va         RVA/VA metadata stored alongside the page hash.
+ * @param digest_len      In/out digest length for `sgx_EVP_Digest` (expected SHA-256 size).
+ * @param buf             In/out staging buffer for serialized `muse_page_hash_t` records.
+ * @param buf_offset      In/out current write offset inside `buf`.
+ * @param muse_buf_offset In/out file offset where the next flush starts.
+ * @param file_name       Output file path receiving buffered hash records.
+ * @return SGX_SUCCESS on success; otherwise the error from hashing/writing steps.
+ */
 sgx_status_t hash_muse_page(
     const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
     uint8_t** buf, uint64_t& buf_offset, uint64_t& muse_buf_offset, const char* file_name
@@ -203,7 +225,7 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
     const uint64_t* num_entries_ptr = GET_PTR(const uint64_t, base_addr, rva);
     uint64_t num_entries = *num_entries_ptr;
     se_trace(SE_TRACE_DEBUG, "Number of hashed pages written: %llu\n", num_entries);
-    muse_page_hash_t* page_hash_ptr = GET_PTR(muse_page_hash_t, base_addr, rva + sizeof(uint64_t));
+    muse_page_hash_t* page_hash_ptr = GET_PTR(muse_page_hash_t, base_addr, rva + sizeof(uint8_t));
     for(uint64_t i = 0; i < num_entries; i++) {
         se_trace(SE_TRACE_DEBUG, "Hashed Page VA: 0x%llx, Hash: ", page_hash_ptr[i].page_va);
         for(unsigned int j = 0; j < SGX_HASH_SIZE; j++) {
@@ -213,6 +235,19 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
     }
     close_handle(fh);
 }
+
+
+
+/**
+ * @brief Hash non-core enclave pages and write results into .sgx_hash section.
+ *
+ * Parse the input enclave image, iterate section pages, skip core interval pages,
+ * hash each eligible page, and write hash records plus entry count to output file.
+ *
+ * @param dllpath      Input enclave image path.
+ * @param output_file  Output file path to store hash records.
+ * @return true on success; false on parse/hash/write failure.
+*/
 
 static bool hash_muse_sections(const char *dllpath, const char* output_file)
 {
