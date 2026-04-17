@@ -97,8 +97,12 @@ typedef enum _file_path_t
     SIG,
     UNSIGNED,
     DUMPFILE,
-    CSSFILE
+    CSSFILE,
+    HASH_SHIFT,
+    FILE_PATH_COUNT
 } file_path_t;
+
+static const uint32_t DEFAULT_GENHASH_PAGE_SHIFT = 12;
 
 
 static int load_enclave(BinParser *parser, metadata_t *metadata)
@@ -164,14 +168,14 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
  */
 sgx_status_t hash_muse_page(
     const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
-    uint8_t** buf, uint64_t& buf_offset, uint64_t& muse_buf_offset, const char* file_name
+    uint8_t** buf, uint64_t& buf_offset, uint64_t& muse_buf_offset, const char* file_name, uint32_t hash_unit_size
     )
 {
     sgx_status_t status = SGX_SUCCESS;
     uint8_t hash[32]; // SHA256 size
     
     // Calculate SHA256 hash of the page data
-    status = sgx_EVP_Digest(EVP_sha256(), page_data, SE_PAGE_SIZE, hash, digest_len);
+    status = sgx_EVP_Digest(EVP_sha256(), page_data, hash_unit_size, hash, digest_len);
     if (status != SGX_SUCCESS) {
         return status;
     }
@@ -249,9 +253,18 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
  * @return true on success; false on parse/hash/write failure.
 */
 
-static bool hash_muse_sections(const char *dllpath, const char* output_file)
+static bool hash_muse_sections(const char *dllpath, const char* output_file, uint32_t page_shift)
 {
     assert(dllpath);
+    if (page_shift < 12 || page_shift > 31)
+    {
+        se_trace(SE_TRACE_ERROR, "Invalid page_shift %u, expected [12, 31]\n", page_shift);
+        return false;
+    }
+
+    const uint64_t hash_unit_size_u64 = 1ULL << page_shift;
+    const uint32_t hash_unit_size = (uint32_t)hash_unit_size_u64;
+    const uint64_t hash_unit_mask = ~(hash_unit_size - 1);
     off_t file_size = 0;
 
     se_file_handle_t fh = open_file(dllpath);
@@ -308,8 +321,8 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
         // 
         const void *source = sec->raw_data();
         /* src_offset store offset of ptr source*/
-        uint64_t sec_page_offset = TRIM_TO_PAGE(sec->get_rva());
-        uint64_t sec_page_end = (ROUND_TO_PAGE(sec_page_offset + sec->virtual_size()));// should not exceed the file end
+        uint64_t sec_page_offset = sec->get_rva() & hash_unit_mask;
+        uint64_t sec_page_end = (sec->get_rva() + sec->virtual_size() + hash_unit_size_u64 - 1) & hash_unit_mask;
         
 
         se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_offset);
@@ -319,7 +332,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
             
             // check if page hashed (due to alignment)
             if(page_start == hashed_page_start) {
-                sec_page_offset += SE_PAGE_SIZE;
+                sec_page_offset += hash_unit_size_u64;
                 continue;
             } else {
                 hashed_page_start = page_start;
@@ -327,7 +340,15 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
 
             // check if in core interval
             if (parser->is_in_core_interval(page_start)) {
-                sec_page_offset += SE_PAGE_SIZE;
+                sec_page_offset += hash_unit_size_u64;
+                continue;
+            }
+
+            // Only hash complete 2^k blocks that are fully covered by this section's raw range.
+            if (page_start < sec->get_rva() ||
+                page_start + hash_unit_size_u64 > sec->get_rva() + sec->virtual_size())
+            {
+                sec_page_offset += hash_unit_size_u64;
                 continue;
             }
             num_hashed_pages++;
@@ -337,13 +358,13 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file)
             */
             sgx_status_t hash_status = hash_muse_page(
                 reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), page_start, &digest_len,
-                &buf, buf_offset, muse_buf_offset, output_file);
+                &buf, buf_offset, muse_buf_offset, output_file, hash_unit_size);
             if(hash_status != SGX_SUCCESS) {
                 se_trace(SE_TRACE_ERROR, "Failed to hash section at rva 0x%llx\n", sec_page_offset);
                 close_handle(fh);
                 return false;
             } 
-            sec_page_offset += SE_PAGE_SIZE;
+            sec_page_offset += hash_unit_size_u64;
         }
         se_trace(SE_TRACE_DEBUG, "Finished hashing section at rva 0x%llx, size 0x%llx\n", sec->get_rva(), sec->virtual_size()); 
     }
@@ -912,7 +933,8 @@ static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char
         {"-sig", NULL, PAR_INVALID},
         {"-unsigned", NULL, PAR_INVALID},
         {"-dumpfile", NULL, PAR_OPTIONAL},
-        {"-cssfile", NULL, PAR_OPTIONAL}};
+        {"-cssfile", NULL, PAR_OPTIONAL},
+        {"-k", NULL, PAR_INVALID}};
     param_struct_t params_gendata[] = {
         {"-enclave", NULL, PAR_REQUIRED},
         {"-config", NULL, PAR_OPTIONAL},
@@ -921,7 +943,8 @@ static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char
         {"-sig", NULL, PAR_INVALID},
         {"-unsigned", NULL, PAR_INVALID},
         {"-dumpfile", NULL, PAR_INVALID},
-        {"-cssfile", NULL, PAR_INVALID}};
+        {"-cssfile", NULL, PAR_INVALID},
+        {"-k", NULL, PAR_INVALID}};
     param_struct_t params_catsig[] = {
         {"-enclave", NULL, PAR_REQUIRED},
         {"-config", NULL, PAR_OPTIONAL},
@@ -930,7 +953,8 @@ static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char
         {"-sig", NULL, PAR_REQUIRED},
         {"-unsigned", NULL, PAR_REQUIRED},
         {"-dumpfile", NULL, PAR_OPTIONAL},
-        {"-cssfile", NULL, PAR_OPTIONAL}};
+        {"-cssfile", NULL, PAR_OPTIONAL},
+        {"-k", NULL, PAR_INVALID}};
     param_struct_t params_dump[] = {
         {"-enclave", NULL, PAR_REQUIRED},
         {"-config", NULL, PAR_INVALID},
@@ -939,7 +963,8 @@ static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char
         {"-sig", NULL, PAR_INVALID},
         {"-unsigned", NULL, PAR_INVALID},
         {"-dumpfile", NULL, PAR_REQUIRED},
-        {"-cssfile", NULL, PAR_OPTIONAL}};
+        {"-cssfile", NULL, PAR_OPTIONAL},
+        {"-k", NULL, PAR_INVALID}};
     param_struct_t params_genhash[] = {
         {"-enclave", NULL, PAR_REQUIRED},
         {"-config", NULL, PAR_OPTIONAL},
@@ -948,7 +973,8 @@ static bool cmdline_parse(unsigned int argc, char *argv[], int *mode, const char
         {"-sig", NULL, PAR_INVALID},
         {"-unsigned", NULL, PAR_INVALID},
         {"-dumpfile", NULL, PAR_INVALID},
-        {"-cssfile", NULL, PAR_INVALID}};
+        {"-cssfile", NULL, PAR_INVALID},
+        {"-k", NULL, PAR_OPTIONAL}};
 
     const char *mode_m[] ={"sign", "gendata","catsig", "dump", "genhash"};
     param_struct_t *params[] = {params_sign, params_gendata, params_catsig, params_dump, params_genhash};
@@ -1671,7 +1697,7 @@ int main(int argc, char* argv[])
                                    {"EnableAEXNotify",      1,                     0,              0,                   0},
                                    {"EnableIPPFIPS",        1,                     0,              0,                   0},
                                    {"EnableOSSLFIPS",       1,                     0,              0,                   0}};
-    const char *path[8] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    const char *path[FILE_PATH_COUNT] = {NULL};
     uint8_t enclave_hash[SGX_HASH_SIZE] = {0};
     uint8_t metadata_raw[METADATA_SIZE];
     metadata_t *metadata = (metadata_t*)metadata_raw;
@@ -1758,8 +1784,19 @@ int main(int argc, char* argv[])
 
     if(mode == GENHASH)
     {
-        
-        if(hash_muse_sections(path[DLL], path[OUTPUT]) == false)
+        uint32_t hash_page_shift = DEFAULT_GENHASH_PAGE_SHIFT;
+        if (path[HASH_SHIFT] != NULL)
+        {
+            char *end_ptr = NULL;
+            unsigned long parsed_shift = strtoul(path[HASH_SHIFT], &end_ptr, 10);
+            if (end_ptr == path[HASH_SHIFT] || *end_ptr != '\0' || parsed_shift < 12 || parsed_shift > 31)
+            {
+                se_trace(SE_TRACE_ERROR, "Invalid -k value \"%s\", expected integer in [12, 31]\n", path[HASH_SHIFT]);
+                goto clear_return;
+            }
+            hash_page_shift = (uint32_t)parsed_shift;
+        }
+        if(hash_muse_sections(path[DLL], path[OUTPUT], hash_page_shift) == false)
         {
             se_trace(SE_TRACE_ERROR, OVERALL_ERROR);
             goto clear_return;

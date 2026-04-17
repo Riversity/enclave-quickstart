@@ -83,6 +83,8 @@ typedef struct _system_features
     uint64_t size;
     uint64_t cpu_features_ext;
     uint32_t cpu_core_num;
+    uint64_t *enclave_ptr;
+    uint64_t enclave_ptr_size;
 }system_features_t;
 
 // current system_feature_set only contains one element of type uint64_t, the highest
@@ -96,6 +98,8 @@ typedef struct _system_features
 #define EDMM_BIT        0
 #define AEXNOTIFY_BIT   1
 #define EDMM_ENABLE_BIT 0x1ULL
+
+#define ENCLAVE_INIT_PTR_BUF_SIZE (1 << 12)
 
 
 #define OCALL_FLAG        0x4F434944

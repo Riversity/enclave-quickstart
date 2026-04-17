@@ -102,11 +102,60 @@ extern "C" int vdso_sgx_enter_enclave_wrapper(unsigned long rdi, unsigned long r
 
 void reg_sig_handler();
 int do_ecall(const int fn, const void *ocall_table, const void *ms, CTrustThread *trust_thread);
+static const uint32_t SGX_PF_EXCEPTION_VECTOR = 14;
+
+static const uint32_t DEFAULT_PF_PAGE_SHIFT = 12;
+static const uint32_t MIN_PF_PAGE_SHIFT = 12;
+static const uint32_t MAX_PF_PAGE_SHIFT = 31;
+
+static uint32_t get_pf_page_shift_for_enclave(const CEnclave *enclave)
+{
+    UNUSED(enclave);
+    // Reserved for future per-enclave configuration, aligned with sign_tool -k.
+    return DEFAULT_PF_PAGE_SHIFT;
+}
+
+static sgx_status_t prepare_enclave_ptr_page(CEnclave *enclave, uint64_t fault_addr, uint32_t page_shift)
+{
+    if (page_shift < MIN_PF_PAGE_SHIFT || page_shift > MAX_PF_PAGE_SHIFT)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+    const uint64_t page_size = 1ULL << page_shift;
+
+    if (enclave == NULL)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    void *write_buffer = enclave->get_write_buffer();
+    if (write_buffer == NULL)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    const uint64_t enclave_start = (uint64_t)(uintptr_t)enclave->get_start_address();
+    const uint64_t enclave_end = enclave_start + enclave->get_size();
+    const uint64_t page_addr = fault_addr & ~(page_size - 1);
+
+    if (page_addr < enclave_start || page_addr >= enclave_end)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    if (enclave->read_file_data_by_rva(page_addr - enclave_start, write_buffer, (size_t)page_size) != SGX_SUCCESS)
+    {
+        return SGX_ERROR_UNEXPECTED;
+    }
+
+    return SGX_SUCCESS;
+}
 
 
+`
+// never triggered
 void sig_handler(int signum, siginfo_t* siginfo, void *priv)
 {
-    SE_TRACE(SE_TRACE_DEBUG, "signal handler is triggered\n");
     ucontext_t* context = reinterpret_cast<ucontext_t *>(priv);
     unsigned int *xip = reinterpret_cast<unsigned int *>(context->uc_mcontext.gregs[REG_XIP]);
     size_t xax = context->uc_mcontext.gregs[REG_XAX];
@@ -331,6 +380,16 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
             run->user_data = SGX_ERROR_UNEXPECTED;
             return 0;
         }
+        if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR)
+            {
+                const uint32_t page_shift = get_pf_page_shift_for_enclave(enclave);
+                sgx_status_t prep_ret = prepare_enclave_ptr_page(enclave, run->exception_addr, page_shift);
+                if (prep_ret != SGX_SUCCESS)
+                {
+                    SE_TRACE(SE_TRACE_WARNING, "Failed to prepare enclave_ptr page data in vDSO path, fault_addr=0x%llx, shift=%u, ret=0x%x\n",
+                             (unsigned long long)run->exception_addr, page_shift, prep_ret);
+                }
+            }
         if(enclave->get_aex_notify() != true)
         {
             //directly use the original tcs

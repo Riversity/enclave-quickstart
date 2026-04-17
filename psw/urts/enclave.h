@@ -33,6 +33,7 @@
 #ifndef _ENCLAVE_H_
 #define _ENCLAVE_H_
 
+#include "se_map.h"
 #include "se_wrapper.h"
 #include "tcs.h"
 #include "create_param.h"
@@ -84,6 +85,10 @@ public:
     sgx_status_t init_uswitchless(const void* config);
     void destroy_uswitchless(void);
     sgx_target_info_t get_target_info();
+    void set_map_handle(map_handle_t *mh) { m_map_handle = mh; }
+    sgx_status_t read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const;
+    void set_write_buffer(void* wb) { m_write_buffer = wb; }
+    void* get_write_buffer() const { return m_write_buffer; }
 #ifdef SE_SIM
     void *get_global_data_sim_ptr();
 #endif 
@@ -123,6 +128,8 @@ private:
     bool                    m_aex_notify;
     sgx_target_info_t       m_target_info;
     size_t                  m_dynamic_tcs_list_size;
+    void                    *m_write_buffer;
+    map_handle_t            *m_map_handle;
 #ifdef SE_SIM    
     void                    *m_global_data_sim_ptr;
 #endif

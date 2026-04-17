@@ -14,8 +14,10 @@
 
 ## 2. [TODO] implement verification in sdk_sections
   - [DONE] addr: sgx_mage_sec_buf 
+
   - [DONE] API: sgx_hash_derive_page_va_hash 
   - [TODO] original page attr
+    
 
 ## 3. [TODO] pf_handler
   - [DONE] basic flow: 
@@ -30,9 +32,26 @@
       - [TODO] internal_handle_exception pf_handler
       - [TODO] customized_pfhandler
         - [TODO] get host-side buffer and copy
+          - [DONE] CEnclave initialize buffer and map_handle
+          - [TESTING] test buffer memcpy.
+          - [TODO] sig_handler read content
         - [TODO] verify attributes? (during alloc)
         - [TODO] verify content
         - [TODO] issue eaccept
+
+## Structure:
+
+### 1. enclave-quickstart (git repo)
+
+### 2. confidential-computing.sgx (local directory)
+
+- [TODO] test sig_handler buffer passed to enclave side.
+  - [DONE] initialization: [init_enclave.cpp] system_features_t enclave_ptr, enclave_ptr_size
+  - [DONE] assignment: [sig_handler.cpp]
+  - [TODO] host-side enclave_ptr -> 
+  - [DONE] verification: [sgx_sections.cpp]
+
+
 
   <!-- - implement a basic example: trigger PF -> redirect to customized PF handler -> get HASH and verify -> load code
 
