@@ -56,7 +56,8 @@ external/rdrand/src/test
 app
 app.asm
 enclave.asm
+*.pem
 
-Enclave_private_test.pem
-
+# temporary test file
 SampleEnclaveFork
+trts_lib

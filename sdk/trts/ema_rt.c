@@ -105,6 +105,7 @@ int SGXAPI sgx_mm_modify_ocall(size_t addr, size_t size, int flags_from, int fla
 extern sgx_mm_pfhandler_t g_mm_pfhandler;
 
 bool sgx_mm_register_pfhandler(sgx_mm_pfhandler_t pfhandler)
+//[MYJ] this is not intended to be taken twice
 {
     if (g_mm_pfhandler != NULL)
         return false;

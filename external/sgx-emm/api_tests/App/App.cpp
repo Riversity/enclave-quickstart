@@ -250,6 +250,7 @@ int ecall_check_context_manual(int* retval, size_t tcs)
 /********
     !NOTE: hardcoded ecall number. Needs update if edl changes
 *******/
+    // [MYJ]
     int ret = vdso_sgx_enter_enclave((unsigned long)3, (unsigned long)(&ms), 0, EENTER,
             0, 0, &run);
     if (ret == 0) *retval = ms.ms_retval;
@@ -259,11 +260,13 @@ int ecall_check_context_manual(int* retval, size_t tcs)
 #include <elf.h>
 void* get_vdso_sym(const char* vdso_func_name)
 {
+    // return NULL;
     char* dynstr = 0;
     void *ret = NULL;
 
     uint8_t* vdso_addr = (uint8_t*)getauxval(AT_SYSINFO_EHDR);
     Elf64_Ehdr* elf_header = (Elf64_Ehdr*)vdso_addr;
+    printf("vdso_addr=%d; elf_header=%d\n", vdso_addr, elf_header);
     Elf64_Shdr* section_header = (Elf64_Shdr*)(vdso_addr + elf_header->e_shoff);
 
     for (int i = 0; i < elf_header->e_shnum; i++) {
@@ -393,6 +396,7 @@ int SGX_CDECL main(int argc, char *argv[])
     (void)(argc);
     (void)(argv);
 
+    printf("Entering.\n");
 
     vdso_sgx_enter_enclave = (vdso_sgx_enter_enclave_t)get_vdso_sym("__vdso_sgx_enter_enclave");
     /* Initialize the enclave */

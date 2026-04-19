@@ -1,0 +1,480 @@
+# SGX Function Nuke Sweep Report
+
+Total tested functions: 451
+
+## Section .myj.user
+free_to_delete: 0
+critical: 6
+
+### free_to_delete
+- (none)
+
+### critical
+- _Z24custom_exception_handlerP17_exception_info_t@0x211a (missing_expected_output, app_exit=-11)
+- _Z26register_exception_handlerv@0x221a (missing_expected_output, app_exit=-11)
+- _Z6printfPKcz@0x2000 (missing_expected_output, app_exit=0)
+- add@0x2272 (missing_expected_output, app_exit=-11)
+- ocall_print_string@0x2349 (missing_expected_output, app_exit=0)
+- sgx_add@0x22a0 (missing_expected_output, app_exit=0)
+
+## Section .nipx
+free_to_delete: 27
+critical: 19
+
+### free_to_delete
+- __x86_indirect_thunk_r10@0x280c0
+- __x86_indirect_thunk_r11@0x280c3
+- __x86_indirect_thunk_r12@0x280c6
+- __x86_indirect_thunk_r13@0x280c9
+- __x86_indirect_thunk_r14@0x280cc
+- __x86_indirect_thunk_r15@0x280cf
+- __x86_indirect_thunk_r8@0x280ba
+- __x86_indirect_thunk_r9@0x280bd
+- __x86_indirect_thunk_rax@0x280ac
+- __x86_indirect_thunk_rbp@0x280b4
+- __x86_indirect_thunk_rbx@0x280ae
+- __x86_indirect_thunk_rcx@0x280b0
+- __x86_indirect_thunk_rdi@0x280b8
+- __x86_indirect_thunk_rdx@0x280b2
+- __x86_indirect_thunk_rsi@0x280b6
+- __x86_return_thunk@0x280ab
+- abort@0x28940
+- constant_time_apply_sgxstep_mitigation_and_continue_execution@0x28367
+- continue_execution@0x28953
+- cselect_mitigation_regs@0x2823b
+- cselect_mitigation_rip@0x28200
+- do_eacceptcopy@0x288e6
+- do_egetkey@0x28869
+- do_emodpe@0x28904
+- do_everifyreport2@0x288a8
+- get_stack_guard@0x2855a
+- second_phase@0x289b9
+
+### critical
+- _ZL16init_stack_guardPv@0x27e25 (missing_expected_output, app_exit=-11)
+- __morestack@0x287e8 (missing_expected_output, app_exit=-11)
+- asm_oret@0x287fb (missing_expected_output, app_exit=-11)
+- do_eaccept@0x288c8 (missing_expected_output, app_exit=-11)
+- do_ereport@0x28889 (missing_expected_output, app_exit=-11)
+- do_init_enclave@0x27600 (missing_expected_output, app_exit=1)
+- do_ocall@0x286af (missing_expected_output, app_exit=-11)
+- do_rdrand@0x2891d (missing_expected_output, app_exit=-4)
+- enclave_entry@0x28568 (timeout, app_exit=124)
+- enter_enclave@0x27ef7 (timeout, app_exit=124)
+- get_enclave_base@0x28501 (missing_expected_output, app_exit=1)
+- get_enclave_state@0x2850d (timeout, app_exit=124)
+- get_thread_data@0x2854c (timeout, app_exit=124)
+- init_enclave@0x278c6 (missing_expected_output, app_exit=-11)
+- lock_enclave@0x2852c (missing_expected_output, app_exit=-11)
+- restore_xregs@0x2804a (timeout, app_exit=124)
+- save_xregs@0x2807a (missing_expected_output, app_exit=-11)
+- set_enclave_state@0x2851e (timeout, app_exit=124)
+- sgx_is_enclave_crashed@0x27e0d (timeout, app_exit=124)
+
+## Section .text
+free_to_delete: 220
+critical: 179
+
+### free_to_delete
+- _Z20_pthread_wakeup_joinPv@0x61e7
+- _Z22_pthread_tls_get_statev@0x61c9
+- _Z24_pthread_tls_destructorsv@0x61f6
+- _Z24_pthread_tls_store_state9_status_t@0x61bb
+- _Z26_pthread_tls_store_contextPv@0x61d8
+- _Z6rdrandIjET_v@0x713f
+- _ZL10do_del_tcsPv@0x6473
+- _ZL19check_dynamic_rangePvmPmP24dynamic_flags_attributes@0x59c5
+- _ZL20check_heap_dyn_rangePvmP24dynamic_flags_attributes@0x5753
+- _ZL20check_rsrv_dyn_rangePvmP24dynamic_flags_attributes@0x57f1
+- _ZL23build_rts_context_nodesP15_layout_entry_tm@0x4891
+- _ZL25check_dynamic_entry_rangePvmtmP24dynamic_flags_attributes@0x5894
+- _ZL34check_utility_thread_dynamic_stackPvmP24dynamic_flags_attributes@0x598a
+- _ZL61apply_constant_time_sgxstep_mitigation_and_continue_executionP17_exception_info_t@0x7c0b
+- _ZL9cselect64mmmm@0x7bdc
+- __Balloc_D2A@0x232d4
+- __Bfree_D2A@0x2341f
+- __assert@0xf919
+- __b2d_D2A@0x24159
+- __cmp_D2A@0x23e2e
+- __cxa_atexit@0x9947
+- __d2b_D2A@0x242f6
+- __diff_D2A@0x23f02
+- __dtoa@0x212e5
+- __errno@0x1a5c6
+- __errno_location@0x1a5c6
+- __find_arguments@0x1ebdf
+- __fpclassify@0x244cd
+- __fpclassifyf@0x2455c
+- __fpclassifyl@0x245d5
+- __freedtoa@0x20f95
+- __gdtoa@0x2506d
+- __get_ossl_fips_sym@0x946c
+- __grow_type_table@0x20919
+- __hdtoa@0x22ab9
+- __hi0bits_D2A@0x236e5
+- __hldtoa@0x22e15
+- __i2b_D2A@0x23761
+- __intel_security_check_cookie@0x19f0e
+- __ldtoa@0x2313b
+- __lo0bits_D2A@0x234b4
+- __lshift_D2A@0x23ca1
+- __memmove@0x24ea0
+- __mult_D2A@0x237a7
+- __multadd_D2A@0x2359b
+- __nrv_alloc_D2A@0x20f1d
+- __pow5mult_D2A@0x23ac9
+- __quorem_D2A@0x20fe4
+- __relocate_fips_module@0x9459
+- __rshift_D2A@0x26bbe
+- __rv_alloc_D2A@0x20eb4
+- __stack_chk_fail@0x19ef4
+- __stack_chk_fail_local@0x19f01
+- __tls_get_addr@0x9d89
+- __trailz_D2A@0x26d16
+- __wcsconv@0x1a637
+- _bcopy@0x24e90
+- _libc___memmove@0x24ea0
+- _libc__memchr@0x24e70
+- _longjmp@0x1a482
+- _memchr@0x24e70
+- _pthread_thread_run@0x6199
+- _setjmp@0x1a3f5
+- add_segment@0x1270b
+- atexit@0x9aad
+- bin_find@0x10c45
+- bit_array_delete@0x9f0e
+- bit_array_reset_all@0xa5f0
+- bit_array_reset_range@0xa4b5
+- bit_array_set_all@0xa45b
+- bit_array_set_range@0xa320
+- bit_array_test_range@0xa045
+- bit_array_test_range_any@0xa18d
+- bitstob@0x24f31
+- calloc@0x1813d
+- change_mparam@0x101b4
+- check_prefix@0x27cf
+- cselect@0x2634
+- cselect64s@0x2656
+- ct_decode@0x3313
+- destroy_ema_root@0xaa5f
+- dispose_chunk@0x13a9f
+- dlcalloc@0x1813d
+- dlfree@0x16c18
+- dlmallinfo@0x1970d
+- dlmemalign@0x195f4
+- dlposix_memalign@0x19639
+- dlrealloc@0x19404
+- do_add_thread@0x5ca3
+- do_atexit_aux@0x9ad7
+- do_check_free_chunk@0x104dd
+- do_check_malloc_state@0x11000
+- do_check_mmapped_chunk@0x103af
+- do_check_smallbin@0x10b02
+- do_check_tree@0x106f2
+- do_check_treebin@0x10a76
+- do_commit@0xbc67
+- do_dtors_aux@0x9c22
+- do_ecall_add_thread@0x6dec
+- do_uninit_enclave@0x6eb7
+- dorounding@0x22a26
+- eaccept_range_backward@0xbbe8
+- efree@0xe514
+- elf_get_uninit_array@0x9303
+- elf_tls_aligned_virtual_size@0x90f0
+- elf_tls_info@0x902c
+- ema_aligned_end@0xb450
+- ema_can_commit_data@0xcf34
+- ema_can_uncommit@0xc3e3
+- ema_change_to_tcs@0xc7c9
+- ema_do_commit_data@0xd0d4
+- ema_do_commit_data_loop@0xd1df
+- ema_do_uncommit@0xc34e
+- ema_do_uncommit_loop@0xc47d
+- ema_next@0xaabe
+- ema_page_committed@0xadf8
+- ema_set_eaccept@0xacc2
+- ema_split_ex@0xb354
+- exponent@0x20a42
+- free@0x16c18
+- get_ema_alloc_flags@0xaad4
+- get_ema_si_flags@0xaae9
+- get_enclave_end@0x73b9
+- get_enclave_size@0x73a4
+- get_errno_addr@0x7678
+- get_max_tcs_num@0x7833
+- get_rsrv_base@0x7517
+- get_rsrv_end@0x7537
+- get_rsrv_min_size@0x75f4
+- get_ssa_aexnotify@0x78c7
+- get_xsave_size@0x78af
+- has_segment_link@0x10010
+- internal_mallinfo@0x11170
+- internal_malloc_stats@0x113d0
+- internal_memalign@0x18f9f
+- is_dynamic_thread@0x5baa
+- is_dynamic_thread_exist@0x5c2f
+- is_pkru_enabled@0x7863
+- is_shared_object@0x9424
+- is_tcs_binding_mode@0x7894
+- is_utility_thread@0x77f9
+- is_valid_sp@0x77ba
+- load_mm_u32@0x268d
+- load_mm_u8@0x2747
+- load_u64@0x267e
+- longjmp@0x1a482
+- mallinfo@0x1970d
+- mbsinit@0x24687
+- mbsnrtowcs@0x2473b
+- mbsrtowcs@0x246f8
+- memalign@0x195f4
+- memchr@0x20caf
+- memcpy_s@0x5699
+- memcpy_s@0x1a215
+- memcpy_verw@0x19897
+- memmove@0x20cdd
+- memmove_verw@0x20d0e
+- memset_verw@0x19c7e
+- memset_verw_s@0x19e2f
+- mm_commit_data@0xe8be
+- mm_commit_data_internal@0xf17e
+- mm_modify_type@0xe8f9
+- mm_modify_type_internal@0xf33e
+- mm_uncommit@0xe85e
+- mm_uncommit_internal@0xef5c
+- mmap_alloc@0x1159a
+- mmap_resize@0x11797
+- opcode1byte_extension_lookup@0x24e0
+- opcode2byte_extension_lookup@0x257f
+- opcode2byte_normal_lookup@0x2538
+- posix_memalign@0x19639
+- prefix_op1_op2_lookup@0x2830
+- prepend_alloc@0x11a57
+- push_back_ema@0xaff4
+- put_exact_block@0xda93
+- realloc@0x19404
+- register_value_select@0x2dd8
+- release_unused_segments@0x137ec
+- relocate_fips_module@0x9459
+- remove_from_list@0xd8ca
+- remove_from_lists@0xd9b7
+- roundup@0x229bb
+- rsrv_mem_init@0x1a52d
+- setjmp@0x1a3f5
+- sgx_apply_mitigations@0x60f6
+- sgx_get_ossl_fips_sym@0x946c
+- sgx_mm_commit_data@0xf303
+- sgx_mm_dealloc@0xf14e
+- sgx_mm_enclave_pfhandler@0xf64e
+- sgx_mm_modify_permissions@0xf61b
+- sgx_mm_modify_type@0xf49f
+- sgx_mm_mutex_destroy@0x4f41
+- sgx_mm_uncommit@0xf03d
+- sgx_mm_unregister_pfhandler@0x4dfc
+- sgx_rdpkru@0x560e
+- sgx_register_aex_handler@0x5f64
+- sgx_set_ssa_aexnotify@0x5ec5
+- sgx_spin_lock@0xfd86
+- sgx_thread_spin_destroy@0x19f9f
+- sgx_thread_spin_init@0x19f33
+- sgx_unregister_aex_handler@0x600c
+- sgx_unregister_exception_handler@0x7b02
+- spin_acquire_lock@0xff74
+- split_free_block@0xdc88
+- strnlen@0x24ef1
+- sys_trim@0x13873
+- tc_set_idle@0x6201
+- tcrypto_access_version_dummy1@0x26dc5
+- tmalloc_large@0x14dd3
+- tmalloc_small@0x15a43
+- traverse_and_check@0x10e2d
+- trts_access_version_dummy1@0x51b7
+- try_realloc_chunk@0x181ca
+- tservice_access_version_dummy1@0x27133
+- tstdc_access_version_dummy1@0x19eab
+- uninit_global_object@0x9d2d
+- wcrtomb@0x247fa
+- wcsnrtombs@0x2489f
+- wcsrtombs@0x2485c
+- wrapv@0x2466a
+
+### critical
+- _Z16_pthread_enabledv@0x61ac (missing_expected_output, app_exit=-11)
+- _Z20random_stack_advanceILj2048E9_status_tJjPvEJRiRS1_EET0_PFS4_DpT1_EDpOT2_@0x7034 (missing_expected_output, app_exit=-11)
+- _Z24get_dynamic_layout_by_idt@0x56e0 (missing_expected_output, app_exit=-11)
+- _Z30_random_stack_noinline_wrapperI9_status_tJjPvEJRiRS1_EET_PFS4_DpT0_EDpOT1_@0x7154 (missing_expected_output, app_exit=-11)
+- _ZL10trts_ecalljPv@0x66b1 (missing_expected_output, app_exit=-11)
+- _ZL11do_save_tcsPv@0x6390 (missing_expected_output, app_exit=-11)
+- _ZL13get_func_addrjPPv@0x6300 (missing_expected_output, app_exit=-11)
+- _ZL15__do_get_rand32Pj@0x547f (missing_expected_output, app_exit=-11)
+- _ZL16is_ecall_allowedj@0x620c (missing_expected_output, app_exit=-11)
+- _ZL18add_static_threadsPVK9_layout_tS1_m@0x6559 (timeout, app_exit=124)
+- _ZL21expand_stack_by_pagesPvm@0x82a3 (missing_expected_output, app_exit=0)
+- _ZL22init_rts_contexts_emasP9_layout_tS0_m@0x4b25 (missing_expected_output, app_exit=1)
+- _ZL24init_static_stack_canaryPv@0x6858 (missing_expected_output, app_exit=-11)
+- _ZL28set_global_feature_indicatormm@0x4fce (missing_expected_output, app_exit=-11)
+- __memcpy@0x1975c (missing_expected_output, app_exit=-11)
+- __memcpy_8a@0x20bd0 (missing_expected_output, app_exit=0)
+- __memcpy_verw@0x20bb0 (missing_expected_output, app_exit=0)
+- __memset@0x20be0 (missing_expected_output, app_exit=-11)
+- __sfvwrite@0x24a07 (missing_expected_output, app_exit=-11)
+- __sprint@0x1a5d5 (missing_expected_output, app_exit=-11)
+- __vfprintf@0x1a80f (missing_expected_output, app_exit=-11)
+- _libc___memcpy_8a@0x20bd0 (missing_expected_output, app_exit=0)
+- _libc___memcpy_verw@0x20bb0 (missing_expected_output, app_exit=0)
+- _libc___memset@0x20be0 (missing_expected_output, app_exit=-11)
+- _libc__strlen@0x20c40 (missing_expected_output, app_exit=-11)
+- _strlen@0x20c40 (missing_expected_output, app_exit=-11)
+- add_reserve@0xe0e4 (missing_expected_output, app_exit=-11)
+- alloc_from_meta@0xe245 (missing_expected_output, app_exit=-11)
+- alloc_from_reserve@0xe062 (missing_expected_output, app_exit=-11)
+- alloca@0xf900 (timeout, app_exit=124)
+- bit_array_new@0x9db7 (missing_expected_output, app_exit=-11)
+- bit_array_new_reset@0x9ebe (missing_expected_output, app_exit=-11)
+- bit_array_new_set@0x9e6e (missing_expected_output, app_exit=-11)
+- bit_array_reattach@0xa61f (missing_expected_output, app_exit=-11)
+- bit_array_set@0xa2d2 (timeout, app_exit=124)
+- bit_array_split@0xa68a (missing_expected_output, app_exit=0)
+- bit_array_test@0x9f3d (missing_expected_output, app_exit=-4)
+- block_end@0xd791 (missing_expected_output, app_exit=0)
+- block_size@0xd772 (missing_expected_output, app_exit=1)
+- block_to_payload@0xd739 (missing_expected_output, app_exit=-11)
+- can_erealloc@0xe498 (missing_expected_output, app_exit=1)
+- change_protection@0x952f (missing_expected_output, app_exit=-11)
+- check_static_stack_canary@0x55d0 (missing_expected_output, app_exit=0)
+- clear_mask@0xa48a (missing_expected_output, app_exit=-11)
+- copy_external_memory@0x199c5 (missing_expected_output, app_exit=0)
+- dlmalloc@0x160ff (missing_expected_output, app_exit=-11)
+- do_check_any_chunk@0x1026d (missing_expected_output, app_exit=-4)
+- do_check_inuse_chunk@0x10403 (missing_expected_output, app_exit=-4)
+- do_check_malloced_chunk@0x10652 (missing_expected_output, app_exit=-4)
+- do_check_top_chunk@0x102ba (missing_expected_output, app_exit=-4)
+- do_ctors_aux@0x9b5e (missing_expected_output, app_exit=-11)
+- do_ecall@0x6bb2 (missing_expected_output, app_exit=-11)
+- do_init_thread@0x6886 (missing_expected_output, app_exit=-11)
+- do_oret@0x7288 (missing_expected_output, app_exit=-11)
+- do_relocs@0x8b05 (missing_expected_output, app_exit=-11)
+- eaccept_range_forward@0xbb99 (missing_expected_output, app_exit=-11)
+- elf_get_init_array@0x91e2 (missing_expected_output, app_exit=-11)
+- ema_can_commit@0xbee1 (missing_expected_output, app_exit=1)
+- ema_can_modify_permissions@0xcce0 (missing_expected_output, app_exit=0)
+- ema_clear_eaccept_full@0xac57 (missing_expected_output, app_exit=-4)
+- ema_clone@0xab2f (missing_expected_output, app_exit=-4)
+- ema_destroy@0xbb51 (missing_expected_output, app_exit=-11)
+- ema_do_alloc@0xd620 (missing_expected_output, app_exit=1)
+- ema_do_commit@0xbd43 (missing_expected_output, app_exit=-11)
+- ema_do_commit_loop@0xbfb2 (missing_expected_output, app_exit=-11)
+- ema_do_dealloc@0xc519 (missing_expected_output, app_exit=1)
+- ema_do_dealloc_loop@0xc74c (missing_expected_output, app_exit=-11)
+- ema_do_uncommit_real@0xc04e (missing_expected_output, app_exit=1)
+- ema_fault_handler@0xaaff (missing_expected_output, app_exit=0)
+- ema_higher_than_addr@0xab89 (missing_expected_output, app_exit=1)
+- ema_lower_than_addr@0xab5e (missing_expected_output, app_exit=-4)
+- ema_modify_permissions@0xc9a4 (missing_expected_output, app_exit=0)
+- ema_modify_permissions_loop@0xcece (missing_expected_output, app_exit=0)
+- ema_modify_permissions_loop_nocheck@0xce4d (missing_expected_output, app_exit=0)
+- ema_new@0xb9f8 (missing_expected_output, app_exit=-11)
+- ema_overlap_addr@0xaba9 (missing_expected_output, app_exit=-4)
+- ema_realloc_from_reserve_range@0xd2f9 (missing_expected_output, app_exit=1)
+- ema_set_eaccept_full@0xabec (missing_expected_output, app_exit=1)
+- ema_split@0xb115 (missing_expected_output, app_exit=1)
+- emalloc@0xe329 (missing_expected_output, app_exit=-11)
+- emalloc_init_with_reserved_mem@0xe2f0 (missing_expected_output, app_exit=-11)
+- feature_supported@0x7697 (missing_expected_output, app_exit=-11)
+- find_free_region@0xb499 (missing_expected_output, app_exit=1)
+- find_free_region_at@0xb8a3 (missing_expected_output, app_exit=1)
+- find_used_in_reserve@0xd7b6 (missing_expected_output, app_exit=-4)
+- get_aligned_enclave_segments_size@0x8f46 (missing_expected_output, app_exit=-11)
+- get_dynamic_stack_max_page@0x5c72 (missing_expected_output, app_exit=-11)
+- get_exact_match@0xdd05 (missing_expected_output, app_exit=-11)
+- get_free_block@0xdddf (missing_expected_output, app_exit=-11)
+- get_heap_base@0x73dd (missing_expected_output, app_exit=-11)
+- get_heap_min_size@0x7493 (missing_expected_output, app_exit=-11)
+- get_heap_size@0x73fd (missing_expected_output, app_exit=-11)
+- get_large_block_end_at@0xdef5 (missing_expected_output, app_exit=-11)
+- get_list_idx@0xd830 (missing_expected_output, app_exit=-11)
+- get_phdr@0x8a11 (missing_expected_output, app_exit=-11)
+- get_rsrv_size@0x755e (missing_expected_output, app_exit=-11)
+- get_sym@0x8a87 (missing_expected_output, app_exit=-11)
+- get_xfeature_state@0x89d2 (missing_expected_output, app_exit=-11)
+- has_text_relo@0x947f (missing_expected_output, app_exit=-11)
+- heap_init@0xf939 (missing_expected_output, app_exit=1)
+- init_bins@0x119f6 (missing_expected_output, app_exit=-11)
+- init_global_object@0x9cd6 (missing_expected_output, app_exit=-11)
+- init_ipp_cpuid@0x26dff (missing_expected_output, app_exit=-11)
+- init_mparams@0x10074 (missing_expected_output, app_exit=-11)
+- init_optimized_libs@0x5114 (missing_expected_output, app_exit=-11)
+- init_rts_emas@0x4c0e (missing_expected_output, app_exit=-11)
+- init_segment_emas@0x97f6 (missing_expected_output, app_exit=-11)
+- init_top@0x11959 (missing_expected_output, app_exit=1)
+- insert_ema@0xaedf (missing_expected_output, app_exit=1)
+- internal_handle_exception@0x7f59 (missing_expected_output, app_exit=0)
+- is_alloced@0xd74f (missing_expected_output, app_exit=-11)
+- is_stack_addr@0x7743 (missing_expected_output, app_exit=0)
+- is_within_rts_range@0xaa02 (missing_expected_output, app_exit=-11)
+- is_within_user_range@0xa9a5 (missing_expected_output, app_exit=-11)
+- malloc@0x160ff (missing_expected_output, app_exit=-11)
+- mbrtowc@0x2469a (missing_expected_output, app_exit=0)
+- memcpy@0x19aec (missing_expected_output, app_exit=-4)
+- memcpy_nochecks@0x19994 (missing_expected_output, app_exit=-11)
+- memcpy_s@0x6152 (timeout, app_exit=124)
+- memcpy_s@0x791e (missing_expected_output, app_exit=0)
+- memcpy_verw_s@0x1a305 (missing_expected_output, app_exit=0)
+- memset@0x19d80 (missing_expected_output, app_exit=-11)
+- memset_s@0x19dae (missing_expected_output, app_exit=-11)
+- merge_large_blocks_to_reserve@0xdf6f (timeout, app_exit=124)
+- mm_alloc@0xe7da (missing_expected_output, app_exit=-11)
+- mm_alloc_internal@0xe95f (missing_expected_output, app_exit=-11)
+- mm_commit@0xe82e (missing_expected_output, app_exit=0)
+- mm_commit_internal@0xee4b (missing_expected_output, app_exit=1)
+- mm_dealloc@0xe88e (missing_expected_output, app_exit=1)
+- mm_dealloc_internal@0xf06d (missing_expected_output, app_exit=1)
+- mm_init_ema@0xe6a7 (missing_expected_output, app_exit=-11)
+- mm_modify_permissions@0xe92c (timeout, app_exit=124)
+- mm_modify_permissions_internal@0xf4d2 (timeout, app_exit=124)
+- neighbor_right@0xdaf5 (missing_expected_output, app_exit=1)
+- new_reserve@0xdff4 (missing_expected_output, app_exit=1)
+- payload_to_block@0xd71a (missing_expected_output, app_exit=1)
+- possibly_merge@0xdb9d (missing_expected_output, app_exit=-11)
+- prepend_to_list@0xda32 (missing_expected_output, app_exit=0)
+- put_free_block@0xdc2a (missing_expected_output, app_exit=0)
+- reconfigure_block@0xe435 (missing_expected_output, app_exit=-11)
+- relocate_enclave@0x8d2e (missing_expected_output, app_exit=-11)
+- remove_ema@0xaf80 (missing_expected_output, app_exit=-11)
+- replace_ema@0xaf2d (missing_expected_output, app_exit=-4)
+- sbrk@0xf9f4 (missing_expected_output, app_exit=-11)
+- search_ema@0xae7d (missing_expected_output, app_exit=0)
+- search_ema_range@0xb021 (missing_expected_output, app_exit=-4)
+- segment_holding@0xffad (missing_expected_output, app_exit=-4)
+- set_mask@0x9f7e (missing_expected_output, app_exit=-11)
+- sgx_create_report@0x2714b (timeout, app_exit=124)
+- sgx_init_crypto_lib@0x26ddd (missing_expected_output, app_exit=-11)
+- sgx_init_string_lib@0x19ec3 (missing_expected_output, app_exit=-11)
+- sgx_is_outside_enclave@0x5269 (missing_expected_output, app_exit=-11)
+- sgx_is_within_enclave@0x51d2 (missing_expected_output, app_exit=1)
+- sgx_mm_alloc@0xede1 (missing_expected_output, app_exit=-11)
+- sgx_mm_alloc_ocall@0x4c67 (missing_expected_output, app_exit=-4)
+- sgx_mm_commit@0xef2c (missing_expected_output, app_exit=-11)
+- sgx_mm_init@0xf893 (missing_expected_output, app_exit=-11)
+- sgx_mm_is_within_enclave@0x4fa0 (missing_expected_output, app_exit=-4)
+- sgx_mm_modify_ocall@0x4d19 (missing_expected_output, app_exit=-4)
+- sgx_mm_mutex_create@0x4e63 (missing_expected_output, app_exit=-11)
+- sgx_mm_mutex_init@0x4e2e (missing_expected_output, app_exit=-4)
+- sgx_mm_mutex_lock@0x4e9d (missing_expected_output, app_exit=1)
+- sgx_mm_mutex_unlock@0x4ef4 (missing_expected_output, app_exit=-11)
+- sgx_mm_register_pfhandler@0x4dcb (missing_expected_output, app_exit=-11)
+- sgx_ocall@0x7196 (missing_expected_output, app_exit=-11)
+- sgx_ocalloc@0x5300 (missing_expected_output, app_exit=-4)
+- sgx_ocfree@0x5415 (missing_expected_output, app_exit=-11)
+- sgx_read_rand@0x54b2 (missing_expected_output, app_exit=1)
+- sgx_register_exception_handler@0x7965 (missing_expected_output, app_exit=-11)
+- sgx_self_report@0x273d2 (missing_expected_output, app_exit=-11)
+- sgx_spin_unlock@0xfe21 (missing_expected_output, app_exit=-11)
+- sgx_thread_spin_trylock@0x1a038 (timeout, app_exit=124)
+- sgx_thread_spin_unlock@0x1a127 (missing_expected_output, app_exit=0)
+- sgx_wrpkru@0x5656 (missing_expected_output, app_exit=-11)
+- strlen@0x19ed6 (missing_expected_output, app_exit=-4)
+- sys_alloc@0x12e19 (missing_expected_output, app_exit=1)
+- trts_handle_exception@0x82f5 (missing_expected_output, app_exit=0)
+- update_ocall_lastsp@0x71f1 (missing_expected_output, app_exit=-11)
+- vsnprintf@0xfe3e (timeout, app_exit=124)
+

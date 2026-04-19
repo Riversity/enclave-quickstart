@@ -42,6 +42,12 @@
 #include "sgx_trts.h"
 #include "../tcs.h"
 using namespace std;
+
+#define SGX_MUSE_SEC_NAME ".sgx_muse"
+#define SGX_MUSE_SEC_SIZE 4096*3
+
+uint8_t __attribute__((section(SGX_MUSE_SEC_NAME))) sgx_muse_sec_buf[SGX_MUSE_SEC_SIZE] __attribute__((aligned (4096))) = {};
+
 /*
  * printf:
  *   Invokes OCALL to display the enclave buffer to the terminal.

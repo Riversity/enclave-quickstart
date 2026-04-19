@@ -1,0 +1,1 @@
+source /data1/tmpref/confidential-computing.sgx/sgxsdk/environment && cd /data1/tmpref/confidential-computing.sgx/SampleEnclave && make clean && make DEBUG=1 >make_process.log 2>&1 && ./app

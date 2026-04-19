@@ -90,4 +90,13 @@ encryptip.cpp中static char const* const non_ip_sec_names[NUM_NON_IP_OR_DEBUG_SE
 
 还可以用lds把这些放到一起去。目前估计这一系列仅仅10k左右，几个页大小。
 
-目前还需要知道怎么触发模拟PF
+ASLR
+Enable:
+echo 2 | sudo tee /proc/sys/kernel/randomize_va_space
+Disable:
+echo 0 | sudo tee /proc/sys/kernel/randomize_va_space
+
+typedef int (*sgx_mm_pfhandler_t)(const sgx_pfinfo* pfinfo);
+extern "C" bool sgx_mm_register_pfhandler(sgx_mm_pfhandler_t pfhandler);
+
+就可以避免mangling然后成功使用内部函数声明。
