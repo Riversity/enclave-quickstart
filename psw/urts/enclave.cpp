@@ -31,6 +31,7 @@
 
 
 #include "enclave.h"
+#include "se_map.h"
 #include "util.h"
 #include "se_detect.h"
 #include "enclave_creator.h"
@@ -69,6 +70,8 @@ CEnclave::CEnclave()
     , m_first_ecall(true)
     , m_aex_notify(false)
     , m_dynamic_tcs_list_size(0)
+    , m_write_buffer(NULL)
+    , m_map_handle(NULL)
 {
     memset(&m_enclave_info, 0, sizeof(debug_enclave_info_t));
     memset(&m_target_info, 0, sizeof(sgx_target_info_t));
@@ -213,6 +216,12 @@ CEnclave::~CEnclave()
         m_thread_pool = NULL;
     }
 
+    if (m_write_buffer)
+    {
+        free(m_write_buffer);
+        m_write_buffer = NULL;
+    }
+
     m_ocall_table = NULL;
 
 
@@ -221,6 +230,11 @@ CEnclave::~CEnclave()
         
     se_event_destroy(m_new_thread_event);
     m_new_thread_event = NULL;
+
+    if(m_map_handle){
+        unmap_file(m_map_handle);
+        m_map_handle = NULL;
+    }
 }
 
 sgx_enclave_id_t CEnclave::get_enclave_id()
@@ -637,6 +651,32 @@ void CEnclave::pop_ocall_frame(CTrustThread *trust_thread)
 sgx_target_info_t CEnclave::get_target_info()
 {
     return m_target_info;
+}
+
+sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const
+{
+    if (buffer == NULL || size == 0 || m_map_handle == NULL || m_map_handle->base_addr == NULL)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    if (enclave_rva > SIZE_MAX)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    const size_t offset = (size_t)enclave_rva;
+    if (offset > m_map_handle->length || size > (m_map_handle->length - offset))
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    if (memcpy_s(buffer, size, m_map_handle->base_addr + offset, size) != 0)
+    {
+        return SGX_ERROR_UNEXPECTED;
+    }
+
+    return SGX_SUCCESS;
 }
 
 CEnclavePool CEnclavePool::m_instance;

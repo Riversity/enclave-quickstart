@@ -68,6 +68,7 @@ public:
     const std::vector<std::pair<tcs_t *, bool>>& get_tcs_list() const;
     void* get_symbol_address(const char* const sym);
     int set_memory_protection();
+    int build_muse_pages();
 
 private:
     int build_mem_region(const section_info_t &sec_info);
@@ -78,10 +79,10 @@ private:
     int build_partial_page(const uint64_t rva, const uint64_t size, const void *source, const sec_info_t &sinfo, const uint32_t attr);
     int build_pages(const uint64_t start_rva, const uint64_t size, const void *source, const sec_info_t &sinfo, const uint32_t attr);
     
-    int build_core_pages();
-    int build_hash_pages();
-    int build_core_valid_ranges();
-    int build_core_sections();
+    // int build_core_pages();
+    // int build_hash_pages();
+    // int build_core_valid_ranges();
+    // int build_core_sections();
     // int build_muse_pages();
     bool is_relocation_page(const uint64_t rva, std::vector<uint8_t> *bitmap);
 

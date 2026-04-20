@@ -330,6 +330,7 @@ int CLoader::build_sections(std::vector<uint8_t> *bitmap)
     return SGX_SUCCESS;
 }
 
+// TODO partial_page should also be supported, however most enclaves do not have partial pages, leave TODO here
 int CLoader::build_partial_page(const uint64_t rva, const uint64_t size, const void *source, const sec_info_t &sinfo, const uint32_t attr)
 {
     // RVA may or may not be aligned.
@@ -351,55 +352,74 @@ int CLoader::build_partial_page(const uint64_t rva, const uint64_t size, const v
 
 /* unused only for reference
 */
-// int CLoader::build_muse_pages()
-// {
-//     int ret = SGX_SUCCESS;
+int CLoader::build_muse_pages()
+{
+    int ret = SGX_SUCCESS;
 
-//     const Section* muse_section = m_parser.get_muse_section();
-//     if (muse_section == NULL) return ret;
+    std::vector<Section*> sections = m_parser.get_sections();
+    if (sections.empty())
+    {
+        return ret;
+    }
 
-//     uint64_t offset = 0;
-//     uint64_t rva = muse_section->get_rva();
-//     uint64_t size = muse_section->virtual_size();
-//         // rva += SE_PAGE_SIZE;
-//         // size -= SE_PAGE_SIZE + SE_PAGE_SIZE;
-//     const void *source = muse_section->raw_data();
-//     sec_info_t sinfo;
-//     for(unsigned int i = 0; i< sizeof(sinfo.reserved)/sizeof(sinfo.reserved[0]); i++)
-//     {
-//         sinfo.reserved[i] = 0;
-//     }
-//     sinfo.flags  = muse_section->get_si_flags(); //= 0x201;
-//     uint32_t attr = 3;
+    std::sort(sections.begin(), sections.end(),
+              [](const Section* a, const Section* b) {
+                  return a->get_rva() < b->get_rva();
+              });
 
-//     assert(IS_PAGE_ALIGNED(rva) && IS_PAGE_ALIGNED(size));
+    // Track pages already processed to avoid repeated allocation when sections overlap.
+    uint64_t max_allocated_page = 0;
+    bool has_allocated_page = false;
 
-//     se_trace(SE_TRACE_DEBUG, "\n\nbuild_muse_pages: %lx %lx\n", rva, rva + size);
+    for (size_t i = 0; i < sections.size(); ++i)
+    {
+        const Section* sec = sections[i];
+        const uint64_t sec_rva = static_cast<uint64_t>(sec->get_rva());
+        const uint64_t sec_virtual_size = static_cast<uint64_t>(sec->virtual_size());
+        const uint64_t page_size = static_cast<uint64_t>(SE_PAGE_SIZE);
+        const uint64_t page_mask = ~(page_size - 1ULL);
+        const uint64_t sec_start = sec_rva & page_mask;
+        const uint64_t sec_end = (sec_rva + sec_virtual_size + page_size - 1ULL) & page_mask;
+        const uint32_t page_attr = ENCLAVE_PAGE_REG |
+                                   (uint32_t)(sec->get_si_flags() & SI_MASK_MEM_ATTRIBUTE);
 
-//     // for(unsigned int i = 0; i < size; i++)
-//     // {
-//     //     se_trace(SE_TRACE_DEBUG, "%02x", reinterpret_cast<const uint8_t*>(source)[i]);
-//     // }
-//     // se_trace(SE_TRACE_DEBUG, "\n\nmuse content %lx\n", size);
+        for (uint64_t rva = sec_start; rva < sec_end; rva += SE_PAGE_SIZE)
+        {
+            if (has_allocated_page && rva <= max_allocated_page)
+            {
+                continue;
+            }
 
-//     while(offset < size)
-//     {
-//         se_trace(SE_TRACE_DEBUG, "\n[cgx] 2 build muse page: %lx flg %lx %d %lx\n", rva, sinfo.flags, attr, GET_PTR(void, source, offset));
-            
-//         //call driver to add page;
-//         if(SGX_SUCCESS != (ret = get_enclave_creator()->add_enclave_page(
-//             ENCLAVE_ID_IOCTL, GET_PTR(void, source, offset), rva, sinfo, attr
-//         )))
-//         {
-//             //if add page failed , we should remove enclave somewhere;
-//             return ret;
-//         } else {
-//             // se_trace(SE_TRACE_DEBUG, "\n\nadd_page: %lx\n", offset);
-//         }
-//         offset += SE_PAGE_SIZE;
-//         rva += SE_PAGE_SIZE;
-//     }
-// }
+            if (m_parser.is_in_core_interval(rva))
+            {
+                continue;
+            }
+
+            uint32_t enclave_error = ENCLAVE_ERROR_SUCCESS;
+            uint32_t alloc_ret = enclave_alloc((void *)(ENCLAVE_ID_IOCTL + rva),
+                                               SE_PAGE_SIZE,
+                                               0,
+                                               page_attr,
+                                               &enclave_error);
+            if (alloc_ret != ENCLAVE_ERROR_SUCCESS)
+            {
+                se_trace(SE_TRACE_WARNING,
+                         "Failed to map MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx, alloc_ret=0x%x, enclave_error=0x%x\n",
+                         rva,
+                         page_attr,
+                         sec->get_si_flags(),
+                         alloc_ret,
+                         enclave_error);
+                return SGX_ERROR_UNEXPECTED;
+            }
+
+            max_allocated_page = rva;
+            has_allocated_page = true;
+        }
+    }
+
+    return ret;
+}
 
 int CLoader::build_pages(const uint64_t start_rva, const uint64_t size, const void *source, const sec_info_t &sinfo, const uint32_t attr)
 {
@@ -427,6 +447,7 @@ int CLoader::build_pages(const uint64_t start_rva, const uint64_t size, const vo
                          rva, SE_PAGE_SIZE, sinfo.flags, attr);
             }
         } else {
+            
             SE_TRACE(SE_TRACE_DEBUG, "Skip adding muse interval page at rva=0x%llx\n", rva);
         }
         offset += SE_PAGE_SIZE;
@@ -815,6 +836,12 @@ int CLoader::build_image(SGXLaunchToken * const lc, sgx_attributes_t * const sec
     if(SGX_SUCCESS != (ret = build_sections(&bitmap)))
     {
         SE_TRACE(SE_TRACE_WARNING, "build sections failed\n");
+        goto fail;
+    }
+
+    if(SGX_SUCCESS != (ret = build_muse_pages()))
+    {
+        SE_TRACE(SE_TRACE_WARNING, "build muse pages failed\n");
         goto fail;
     }
 

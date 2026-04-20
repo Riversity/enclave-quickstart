@@ -41,6 +41,7 @@
 #include "se_memcpy.h"
 #include "se_detect.h"
 #include <unistd.h>
+#include <stdlib.h>
 #include "se_detect.h"
 
 #define EDMM_ENABLE_BIT 0x1ULL
@@ -55,6 +56,7 @@ bool EnclaveCreatorHW::use_se_hw() const
 int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
 {
     system_features_t info;
+    uint64_t *enclave_ptr = NULL;
     memset(&info, 0, sizeof(system_features_t));
     info.system_feature_set[0] = (uint64_t)1 << SYS_FEATURE_MSb;
 
@@ -63,10 +65,12 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
     if(enclave == NULL)
         return SGX_ERROR_INVALID_ENCLAVE_ID;
 
-    //Since CPUID instruction is NOT supported within enclave, we enumerate the cpu features here and send to tRTS.
+    // Since CPUID instruction is NOT supported within enclave, enumerate features in uRTS and send to tRTS.
+    uint32_t cpuinfo_table[8][4] = {{0}};
     get_cpu_features(&info.cpu_features);
     get_cpu_features_ext(&info.cpu_features_ext);
-    init_cpuinfo((uint32_t *)info.cpuinfo_table);
+    init_cpuinfo((uint32_t *)cpuinfo_table);
+    memcpy_s(info.cpuinfo_table, sizeof(info.cpuinfo_table), cpuinfo_table, sizeof(cpuinfo_table));
     info.system_feature_set[0] |= (1ULL << SYS_FEATURE_EXTEND);
     info.size = sizeof(system_features_t);
     info.version = (sdk_version_t)MIN((uint32_t)SDK_VERSION_3_0, enclave->get_enclave_version());
@@ -76,6 +80,15 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
         info.system_feature_set[0] |= EDMM_ENABLE_BIT;
     if (enclave->get_aex_notify() == true)
         info.system_feature_set[0] |= (1ULL << AEXNOTIFY_BIT);
+
+    enclave_ptr = (uint64_t *)calloc(1, ENCLAVE_INIT_PTR_BUF_SIZE);
+    if (enclave_ptr == NULL)
+    {
+        return SGX_ERROR_OUT_OF_MEMORY;
+    }
+    enclave->set_write_buffer(enclave_ptr);
+    info.enclave_ptr = enclave_ptr;
+    info.enclave_ptr_size = ENCLAVE_INIT_PTR_BUF_SIZE;
 
     int status = enclave->ecall(ECMD_INIT_ENCLAVE, NULL, reinterpret_cast<void *>(&info));
     //free the tcs used by initialization;
@@ -89,6 +102,8 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
     }
     else
     {
+        free(enclave_ptr);
+        enclave->set_write_buffer(NULL);
         //For other error code, may be caused by tRTS bug, or caused by attacker,
         //so we just return SGX_ERROR_UNEXPECTED.
         SE_TRACE(SE_TRACE_WARNING, "initialize enclave failed\n");

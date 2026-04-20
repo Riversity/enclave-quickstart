@@ -152,7 +152,6 @@ static sgx_status_t prepare_enclave_ptr_page(CEnclave *enclave, uint64_t fault_a
 }
 
 
-`
 // never triggered
 void sig_handler(int signum, siginfo_t* siginfo, void *priv)
 {

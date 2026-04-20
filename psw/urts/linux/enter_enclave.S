@@ -38,7 +38,8 @@
 .data
 g_xsave_size: .long 0
 g_clean_ymm:  .long 0
-.text
+.section .sgx_core,"ax",@progbits
+.p2align 4
 DECLARE_GLOBAL_FUNC set_xsave_info
 #if defined(LINUX32)
     mov     SE_WORDSIZE*1(%esp), %ecx

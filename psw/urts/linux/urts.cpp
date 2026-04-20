@@ -30,6 +30,7 @@
  */
 
 
+#include "se_map.h"
 #include "sgx_error.h"
 #include "sgx_urts.h"
 #include "sgx_uswitchless.h"
@@ -92,10 +93,10 @@ extern "C" sgx_status_t __sgx_create_enclave_ex(const char *file_name,
         return SGX_ERROR_ENCLAVE_FILE_ACCESS;
     }
     se_file_t file = {NULL, 0, false};
+    // fd is the actual file
     char resolved_path[PATH_MAX] = {0};
     file.name = realpath(file_name, resolved_path);
-    file.name_len = (uint32_t)strnlen_s(resolved_path, PATH_MAX);
-
+    file.name_len = (uint32_t)strnlen_s(resolved_path, PATH_MAX);       
     ret = _create_enclave_ex(!!debug, fd, file, NULL, launch_token, launch_token_updated, enclave_id, misc_attr, ex_features, ex_features_p);
     if(SGX_SUCCESS != ret && misc_attr)
     {
@@ -172,8 +173,9 @@ extern "C" sgx_status_t sgx_create_enclave_from_buffer_ex(uint8_t *buffer,
     }
 
     se_file_t file = {NULL, 0, false};
+    
     ret = _create_enclave_from_buffer_ex(!!debug, buffer, buffer_size, file, NULL, enclave_id,
-		                         misc_attr, ex_features, ex_features_p);
+		                         misc_attr, ex_features, ex_features_p, NULL);
     if (SGX_SUCCESS != ret && misc_attr)
     {
         sgx_misc_attribute_t plat_cap;
@@ -318,5 +320,30 @@ extern "C" sgx_status_t sgx_get_enclave_file_handle(void* virt_addr, int* enclav
     if (enclave_get_file_handle(virt_addr, enclave_fd) != ENCLAVE_ERROR_SUCCESS)
         return SGX_ERROR_INVALID_PARAMETER;
     return SGX_SUCCESS;
+}
+
+/*
+VALIDATION HOOK: Read bytes from an enclave image file by enclave RVA.
+
+Parameters:
+    virt_addr (void *): address mapped inside the target enclave
+    enclave_rva (uint64_t): file offset (RVA) to read from
+    buffer (void *): destination buffer
+    size (size_t): number of bytes to copy
+*/
+extern "C" sgx_status_t sgx_read_enclave_file_by_rva(void* virt_addr, uint64_t enclave_rva, void* buffer, size_t size)
+{
+    if (virt_addr == NULL || buffer == NULL || size == 0)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    CEnclave* enclave = CEnclavePool::instance()->get_enclave_with_tcs(virt_addr);
+    if (enclave == NULL)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    return enclave->read_file_data_by_rva(enclave_rva, buffer, size);
 }
 #endif

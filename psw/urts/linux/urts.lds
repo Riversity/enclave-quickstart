@@ -21,6 +21,7 @@
         sgx_trace_logger_callback;
         sgx_trace_loglevel;
 	sgx_get_enclave_file_handle;
+	sgx_read_enclave_file_by_rva;
     local:
         *;
 };
