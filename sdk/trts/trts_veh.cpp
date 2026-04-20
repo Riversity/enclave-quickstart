@@ -355,19 +355,21 @@ extern "C" __attribute__((regparm(1))) void internal_handle_exception(sgx_except
         goto failed_end;
     thread_data->exception_flag++;
 
-    if(info->exception_vector == SGX_EXCEPTION_VECTOR_PF &&
-        (g_mm_pfhandler != NULL))
-    {
-        thread_data->exception_flag--;
-        sgx_pfinfo* pfinfo = (sgx_pfinfo*)(&info->exinfo);
-        if(SGX_MM_EXCEPTION_CONTINUE_EXECUTION == g_mm_pfhandler(pfinfo))
-        {
-            //instruction triggering the exception will be executed again.
-           goto exception_handling_end;
-        }
-        //restore old flag, and fall thru
-        thread_data->exception_flag++;
-    }
+    // Stock TRTS calls g_mm_pfhandler here first. confidential-computing.sgx
+    // defers MM #PF handling until after VEH (see blocks marked [cgx] below).
+    // if(info->exception_vector == SGX_EXCEPTION_VECTOR_PF &&
+    //     (g_mm_pfhandler != NULL))
+    // {
+    //     thread_data->exception_flag--;
+    //     sgx_pfinfo* pfinfo = (sgx_pfinfo*)(&info->exinfo);
+    //     if(SGX_MM_EXCEPTION_CONTINUE_EXECUTION == g_mm_pfhandler(pfinfo))
+    //     {
+    //         //instruction triggering the exception will be executed again.
+    //        goto exception_handling_end;
+    //     }
+    //     //restore old flag, and fall thru
+    //     thread_data->exception_flag++;
+    // }
     // read lock
     sgx_spin_lock(&g_handler_lock);
 
@@ -382,6 +384,22 @@ extern "C" __attribute__((regparm(1))) void internal_handle_exception(sgx_except
     if (size == 0)
     {
         sgx_spin_unlock(&g_handler_lock);
+
+        // [cgx begin] MM #PF handler when no VEH registered (matches confidential-computing.sgx)
+        if(info->exception_vector == SGX_EXCEPTION_VECTOR_PF &&
+        (g_mm_pfhandler != NULL))
+        {
+            thread_data->exception_flag--;
+            sgx_pfinfo* pfinfo = (sgx_pfinfo*)(&info->exinfo);
+            if(SGX_MM_EXCEPTION_CONTINUE_EXECUTION == g_mm_pfhandler(pfinfo))
+            {
+                //instruction triggering the exception will be executed again.
+            goto exception_handling_end;
+            }
+            //restore old flag, and fall thru
+            thread_data->exception_flag++;
+        }
+        // [cgx end]
 
         //exception cannot be handled
         thread_data->exception_flag = -1;
@@ -424,6 +442,26 @@ extern "C" __attribute__((regparm(1))) void internal_handle_exception(sgx_except
         size -= sizeof(sgx_exception_handler_t);
     }
 
+        // [cgx begin] MM #PF handler after VEH if all handlers returned CONTINUE_SEARCH
+    if(EXCEPTION_CONTINUE_SEARCH == status) {
+        thread_data->exception_flag++;
+        if(info->exception_vector == SGX_EXCEPTION_VECTOR_PF &&
+        (g_mm_pfhandler != NULL))
+        {
+            thread_data->exception_flag--;
+            sgx_pfinfo* pfinfo = (sgx_pfinfo*)(&info->exinfo);
+            if(SGX_MM_EXCEPTION_CONTINUE_EXECUTION == g_mm_pfhandler(pfinfo))
+            {
+                // instruction triggering the exception will be executed again.
+            goto exception_handling_end;
+            }
+            // restore old flag, and fall thru
+            thread_data->exception_flag++;
+        }
+        thread_data->exception_flag--;
+    }
+        // [cgx end]
+
     // call default handler
     // ignore invalid return value, treat to EXCEPTION_CONTINUE_SEARCH
     // check SP to be written on SSA is pointing to the trusted stack
@@ -444,6 +482,15 @@ exception_handling_end:
     //instruction triggering the exception will be executed again.
     if(info->do_aex_mitigation == 1)
     {
+        if (info->exception_vector == SGX_EXCEPTION_VECTOR_PF &&
+            thread_data->exception_flag == -1)
+        {
+            // The #PF wasn't handled by EDMM or a custom #PF handler, but
+            // since do_aex_mitigation == 1 here (AEX-Notify enabled), the #PF
+            // will still be "handled" by the AEX-Notify mitigation.
+            thread_data->exception_flag = 0;
+        }
+
         // apply customized mitigation handlers
         // Note that we don't enable AEX-notify for customized mitigation handler
         sgx_apply_mitigations(info);

@@ -151,7 +151,7 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
 */
 
 /**
- * @brief Hash one enclave page and append its `<page_va, hash>` record to the staging buffer.
+ * @brief Hash one enclave page and append its `<page_va, hash, sec_info_flags>` record.
  *
  * This function computes SHA-256 over one page (`SE_PAGE_SIZE`) and packs the result into
  * a `muse_page_hash_t` record. When the staging buffer is full, buffered records are flushed
@@ -160,19 +160,20 @@ static bool get_enclave_info(BinParser *parser, bin_fmt_t *bf, uint64_t * meta_o
  * @param page_data       Pointer to one full page of source data.
  * @param page_va         RVA/VA metadata stored alongside the page hash.
  * @param digest_len      In/out digest length for `sgx_EVP_Digest` (expected SHA-256 size).
- * @param buf             In/out staging buffer for serialized `muse_page_hash_t` records.
- * @param buf_offset      In/out current write offset inside `buf`.
- * @param muse_buf_offset In/out file offset where the next flush starts.
- * @param file_name       Output file path receiving buffered hash records.
+ * @param page_hash_out   Output serialized hash record for this page.
  * @return SGX_SUCCESS on success; otherwise the error from hashing/writing steps.
  */
 sgx_status_t hash_muse_page(
-    const uint8_t *page_data, uint64_t page_va, unsigned int * digest_len,
-    uint8_t** buf, uint64_t& buf_offset, uint64_t& muse_buf_offset, const char* file_name, uint32_t hash_unit_size
+    const uint8_t *page_data, uint64_t page_va, uint64_t sec_info_flags, unsigned int * digest_len,
+    muse_page_hash_t *page_hash_out, uint32_t hash_unit_size
     )
 {
     sgx_status_t status = SGX_SUCCESS;
     uint8_t hash[32]; // SHA256 size
+    if (page_hash_out == NULL)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
     
     // Calculate SHA256 hash of the page data
     status = sgx_EVP_Digest(EVP_sha256(), page_data, hash_unit_size, hash, digest_len);
@@ -180,32 +181,15 @@ sgx_status_t hash_muse_page(
         return status;
     }
 
-    // <page_va, hash> -> muse_hash + offset
-    muse_page_hash_t page_hash;
-    page_hash.page_va = page_va;
-    memcpy_s(page_hash.hash, sizeof(page_hash.hash), hash, sizeof(hash));
+    // <page_va, hash, sec_info_flags> -> muse_hash + offset
+    page_hash_out->page_va = page_va;
+    memcpy_s(page_hash_out->hash, sizeof(page_hash_out->hash), hash, sizeof(hash));
+    page_hash_out->sec_info_flags = sec_info_flags;
     // print page_hash
-    se_trace(SE_TRACE_DEBUG, "Musepage Hashed VA: 0x%llx, Hash: ", page_hash.page_va);
+    se_trace(SE_TRACE_DEBUG, "Musepage Hashed VA: 0x%llx, Hash: ", page_hash_out->page_va);
     for(unsigned int j = 0; j < *digest_len; j++) {
-        se_trace(SE_TRACE_DEBUG, "%02x", page_hash.hash[j]);
+        se_trace(SE_TRACE_DEBUG, "%02x", page_hash_out->hash[j]);
     }
-    // after collect near 4k write to do 1
-    if(buf_offset + sizeof(muse_page_hash_t) > SE_PAGE_SIZE) {
-        // write to file
-        write_data_to_file(file_name, std::ios::binary|std::ios::out|std::ios::in, *buf, buf_offset, (long)muse_buf_offset);
-        muse_buf_offset += buf_offset;
-        // print write log
-        se_trace(SE_TRACE_DEBUG, "Wrote %llu bytes to file %s at offset 0x%llx\n", buf_offset, file_name, muse_buf_offset - buf_offset);
-
-        buf_offset = 0;
-        delete *buf;
-        *buf = new uint8_t[SE_PAGE_SIZE];
-    }  
-    // copy to buf
-    memcpy_s(reinterpret_cast<uint8_t*>(*buf) + buf_offset, sizeof(muse_page_hash_t),
-        reinterpret_cast<uint8_t*>(&page_hash), sizeof(muse_page_hash_t));
-    
-    buf_offset += sizeof(muse_page_hash_t);
     return SGX_SUCCESS;
 }
 
@@ -231,7 +215,8 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
     se_trace(SE_TRACE_DEBUG, "Number of hashed pages written: %llu\n", num_entries);
     muse_page_hash_t* page_hash_ptr = GET_PTR(muse_page_hash_t, base_addr, rva + sizeof(uint8_t));
     for(uint64_t i = 0; i < num_entries; i++) {
-        se_trace(SE_TRACE_DEBUG, "Hashed Page VA: 0x%llx, Hash: ", page_hash_ptr[i].page_va);
+        se_trace(SE_TRACE_DEBUG, "Hashed Page VA: 0x%llx, Flags=0x%llx, Hash: ",
+                 page_hash_ptr[i].page_va, page_hash_ptr[i].sec_info_flags);
         for(unsigned int j = 0; j < SGX_HASH_SIZE; j++) {
             se_trace(SE_TRACE_DEBUG, "%02x", page_hash_ptr[i].hash[j]);
         }
@@ -357,7 +342,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
                 written to hash_sections <va, hash>
             */
             sgx_status_t hash_status = hash_muse_page(
-                reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), page_start, &digest_len,
+                reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), page_start, sec->get_si_flags(), &digest_len,
                 &buf, buf_offset, muse_buf_offset, output_file, hash_unit_size);
             if(hash_status != SGX_SUCCESS) {
                 se_trace(SE_TRACE_ERROR, "Failed to hash section at rva 0x%llx\n", sec_page_offset);

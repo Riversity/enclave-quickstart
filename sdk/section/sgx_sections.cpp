@@ -2,6 +2,7 @@
 #include "sgx_tcrypto.h"
 #include "mbusafecrt.h"
 #include "sgx_trts.h"
+#include "sgx_trts_exception.h"
 #include "arch.h"
 #include "trts_inst.h"
 #include <string.h>
@@ -16,9 +17,12 @@ const uint8_t* get_hash_sec_ptr()
     return sgx_hash_sec_buf;
 }
 
-// derive page_va hash
-
-sgx_status_t sgx_hash_derive_page_va_hash(uint64_t page_va, uint32_t page_shift, uint8_t *hash)
+// derive page_va hash and optional sec_info flags
+sgx_status_t sgx_hash_derive_page_va_hash(
+    uint64_t page_va,
+    uint32_t page_shift,
+    uint8_t *hash,
+    uint64_t *sec_info_flags)
 {
     sgx_status_t ret = SGX_SUCCESS;    
 
@@ -39,9 +43,10 @@ sgx_status_t sgx_hash_derive_page_va_hash(uint64_t page_va, uint32_t page_shift,
     }
 
     // search the page_va via binary lifting
-    int offset = 1 << (31 - __builtin_clz(hash_sec->num_entries)), index = 0;
+    uint64_t offset = 1ULL << (63 - __builtin_clzll(hash_sec->num_entries));
+    uint64_t index = 0;
     while(offset > 0) {
-        if (index + offset -1 < (int)hash_sec->num_entries && hash_sec->entries[index + offset -1].page_va <= aligned_page_va) {
+        if (index + offset - 1 < hash_sec->num_entries && hash_sec->entries[index + offset - 1].page_va <= aligned_page_va) {
             index += offset;
         }
         offset >>= 1;
@@ -51,6 +56,10 @@ sgx_status_t sgx_hash_derive_page_va_hash(uint64_t page_va, uint32_t page_shift,
     }
     // copy the hash
     memcpy_s(hash, SGX_HASH_SIZE, hash_sec->entries[index - 1].hash, SGX_HASH_SIZE);
+    if (sec_info_flags != NULL)
+    {
+        *sec_info_flags = hash_sec->entries[index - 1].sec_info_flags;
+    }
     return ret;
 }
 
@@ -96,7 +105,7 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
     }
 
     uint8_t expected_hash[SGX_HASH_SIZE] = {0};
-    sgx_status_t ret = sgx_hash_derive_page_va_hash(page_va, page_shift, expected_hash);
+    sgx_status_t ret = sgx_hash_derive_page_va_hash(page_va, page_shift, expected_hash, derived_sec_info_flags);
     if (ret != SGX_SUCCESS)
     {
         return ret;
@@ -117,7 +126,7 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
     return SGX_SUCCESS;
 }
 
-sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t page_shift)
+sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint64_t sec_info_flags, uint32_t page_shift)
 {
     if (!is_valid_page_shift(page_shift))
     {
@@ -126,7 +135,8 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t p
 
     const uint64_t page_size = 1ULL << page_shift;
     const uint64_t aligned_page_va = page_va & ~(page_size - 1);
-    sgx_status_t ret = verify_enclave_ptr_page(aligned_page_va, page_shift);
+    uint64_t derived_sec_info_flags = SI_FLAG_NONE;
+    sgx_status_t ret = verify_enclave_ptr_page(aligned_page_va, page_shift, &derived_sec_info_flags);
     if (ret != SGX_SUCCESS)
     {
         return ret;
@@ -144,27 +154,50 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t p
     sec_info_t sec_info;
     // [TODO] get attr from layout_table and do batched eaccept 
     memset(&sec_info, 0, sizeof(sec_info));
-    sec_info.flags = (sec_info_flags != 0) ? sec_info_flags : SI_FLAGS_RW;
+    sec_info.flags = (sec_info_flags != SI_FLAG_NONE) ? sec_info_flags : derived_sec_info_flags;
+    if (sec_info.flags == SI_FLAG_NONE || (sec_info.flags & SI_FLAG_PT_MASK) != SI_FLAG_REG)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
 
     do_eacceptcopy(&sec_info, (size_t)aligned_page_va, (size_t)enclave_ptr);
     return SGX_SUCCESS;
 }
 
-int sgx_pf_handle_enclave_ptr(const sgx_pfinfo* pfinfo, void* private_data)
+static int enclave_ptr_pf_exception_handler(sgx_exception_info_t *info)
 {
-    if (pfinfo == NULL)
+    if (info == NULL || info->exception_valid == 0 ||
+        info->exception_vector != SGX_EXCEPTION_VECTOR_PF)
     {
-        return SGX_MM_EXCEPTION_CONTINUE_SEARCH;
+        return EXCEPTION_CONTINUE_SEARCH;
     }
 
-    uint64_t sec_info_flags = SI_FLAGS_RW;
-    uint32_t page_shift = SGX_HASH_PAGE_SHIFT_DEFAULT;
-
-    if (sgx_pf_eacceptcopy_from_enclave_ptr_ex(pfinfo->maddr, page_shift) != SGX_SUCCESS)
+    if (sgx_pf_eacceptcopy_from_enclave_ptr_ex(
+            info->exinfo.faulting_address,
+            SI_FLAG_NONE,
+            SGX_HASH_PAGE_SHIFT_DEFAULT) == SGX_SUCCESS)
     {
-        return SGX_MM_EXCEPTION_CONTINUE_SEARCH;
+        return EXCEPTION_CONTINUE_EXECUTION;
     }
 
-    return SGX_MM_EXCEPTION_CONTINUE_EXECUTION;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+sgx_status_t sgx_register_pf_exception_handler(void)
+{
+    static void* s_pf_handler_token = NULL;
+
+    if (s_pf_handler_token != NULL)
+    {
+        return SGX_SUCCESS;
+    }
+
+    s_pf_handler_token = sgx_register_exception_handler(1, enclave_ptr_pf_exception_handler);
+    if (s_pf_handler_token == NULL)
+    {
+        return SGX_ERROR_UNEXPECTED;
+    }
+
+    return SGX_SUCCESS;
 }
 
