@@ -34,6 +34,7 @@
 #ifndef _SGX_URTS_H_
 #define _SGX_URTS_H_
 
+#include "se_map.h"
 #include "sgx_attributes.h"
 #include "sgx_error.h"
 #include "sgx_eid.h"
@@ -42,6 +43,7 @@
 #include "sgx_report.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 
 #define MAX_EX_FEATURES_COUNT 32
@@ -136,6 +138,14 @@ sgx_status_t SGXAPI sgx_get_target_info(
 sgx_status_t SGXAPI sgx_get_enclave_file_handle (
     void* virt_addr,
     int* enclave_fd
+);
+
+/* VALIDATION HOOK: read bytes from enclave file by RVA */
+sgx_status_t SGXAPI sgx_read_enclave_file_by_rva(
+    void* virt_addr,
+    uint64_t enclave_rva,
+    void* buffer,
+    size_t size
 );
 
 #ifdef __cplusplus

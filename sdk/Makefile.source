@@ -44,6 +44,7 @@
 #        - openmp:        libsgx_omp.a
 #        - protobuf:      libsgx_protobuf.a
 #        - ttls:          libsgx_ttls.a
+#        - sgx_sections:  libsgx_sections.a
 #  - Untrtusted libraries
 #        - ukey_exchange: libsgx_ukey_exchange.a
 #        - uprotected_fs: libsgx_uprotected_fs.a
@@ -66,7 +67,7 @@ LIBTCXX    := $(BUILD_DIR)/libsgx_tcxx.a
 LIBTSE     := $(BUILD_DIR)/libsgx_tservice.a
 
 .PHONY: components
-components: tstdc tcxx tservice trts tcrypto tkey_exchange ukey_exchange tprotected_fs uprotected_fs ptrace sample_crypto libcapable simulation signtool edger8r tcmalloc sgx_pcl sgx_encrypt sgx_tswitchless sgx_uswitchless pthread openmp protobuf ttls utls
+components: tstdc tcxx tservice trts tcrypto tkey_exchange ukey_exchange tprotected_fs uprotected_fs ptrace sample_crypto libcapable simulation signtool edger8r tcmalloc sgx_pcl sgx_encrypt sgx_tswitchless sgx_uswitchless sgx_sections pthread openmp protobuf ttls utls
 
 # ---------------------------------------------------
 #  tstdc
@@ -240,6 +241,10 @@ cbor_untrusted:
 ttls: edger8r cbor_untrusted
 	$(MAKE) -C ttls
 
+.PHONY: sgx_sections
+sgx_sections:
+	$(MAKE) -C section/
+
 # ---------------------------------------------------
 #  Untrusted libraries
 # ---------------------------------------------------
@@ -344,6 +349,7 @@ clean:
 	$(MAKE) -C $(LINUX_EXTERNAL_DIR)/cbor          clean
 	$(MAKE) -C ttls						           clean
 	$(MAKE) -C utls						           clean
+	$(MAKE) -C section/									 clean
 	@$(RM) $(LIBTLIBC) $(LIBTCXX) $(LIBTSE)
 	@$(RM) $(BUILD_DIR)/libc++_Changes_SGX.txt
 	@$(RM) -rf $(BUILD_DIR)/.compiler-rt

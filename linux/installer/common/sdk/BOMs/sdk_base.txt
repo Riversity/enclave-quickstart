@@ -41,6 +41,7 @@ DeliveryName	InstallName	FileCheckSum	FileFeature	FileOwner
 <deliverydir>/common/inc/sgx_secure_align.h	<installdir>/package/include/sgx_secure_align.h	0	main	STP
 <deliverydir>/common/inc/sgx_secure_align_api.h	<installdir>/package/include/sgx_secure_align_api.h	0	main	STP
 <deliverydir>/common/inc/sgx_rsrv_mem_mngr.h	<installdir>/package/include/sgx_rsrv_mem_mngr.h	0	main	STP
+<deliverydir>/common/inc/sgx_sections.h	<installdir>/package/include/sgx_sections.h	0	main	STP
 <deliverydir>/common/inc/sgx_trts_aex.h	<installdir>/package/include/sgx_trts_aex.h	0	main	STP
 <deliverydir>/common/inc/stdc++/exception	<installdir>/package/include/stdc++/exception	0	main	STP
 <deliverydir>/common/inc/stdc++/linux/exception	<installdir>/package/include/stdc++/linux/exception	0	main	STP

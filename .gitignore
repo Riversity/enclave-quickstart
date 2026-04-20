@@ -44,3 +44,12 @@ external/cbor/untrusted
 external/rdrand/src/config.*
 external/rdrand/src/Makefile
 external/rdrand/src/test
+
+external/*
+*.log
+.cache/**
+.vscode/**
+linux/**/*
+sgxsdk/**/*
+**/*dmp
+**app

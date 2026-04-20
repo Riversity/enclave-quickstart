@@ -36,8 +36,8 @@
           - [TESTING] test buffer memcpy.
           - [TODO] sig_handler read content
         - [TODO] verify attributes? (during alloc)
-        - [TODO] verify content
-        - [TODO] issue eaccept
+        - [DONE] verify content
+        - [DONE] issue eaccept
 
 ## Structure:
 

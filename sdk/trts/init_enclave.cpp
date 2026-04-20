@@ -59,6 +59,8 @@ sdk_version_t g_sdk_version __attribute__((section(RELRO_SECTION_NAME))) = SDK_V
 uint64_t g_enclave_base __attribute__((section(RELRO_SECTION_NAME))) = 0;
 uint64_t g_enclave_size __attribute__((section(RELRO_SECTION_NAME))) = 0;
 int g_aexnotify_supported __attribute__((section(RELRO_SECTION_NAME))) = 0;
+uint64_t *enclave_ptr __attribute__((section(RELRO_SECTION_NAME))) = NULL;
+uint64_t enclave_ptr_size __attribute__((section(RELRO_SECTION_NAME))) = 0;
 
 
 volatile global_data_t g_global_data __attribute__((section(".nipd"))) = {VERSION_UINT, 1, 2, 3, 4, 5, 6, 0, 0, 0,
@@ -171,6 +173,9 @@ extern "C" int init_enclave(void *enclave_base, void *ms)
         *((uint8_t *)&sys_features + offset + i) = 0;
     }
 
+    // Copy the enclave pointer and size from the system features structure.
+    enclave_ptr = sys_features.enclave_ptr;
+    enclave_ptr_size = sys_features.enclave_ptr_size;
 
     g_cpu_core_num = sys_features.cpu_core_num;
     g_sdk_version = sys_features.version;
@@ -214,7 +219,9 @@ extern "C" int init_enclave(void *enclave_base, void *ms)
     // optimized libs
     if (SDK_VERSION_2_0 < g_sdk_version || sys_features.size != 0)
     {
-        if (0 != init_optimized_libs(cpu_features, (uint32_t*)sys_features.cpuinfo_table, xfrm))
+        uint32_t cpuinfo_table[8][4] = {{0}};
+        memcpy_s(cpuinfo_table, sizeof(cpuinfo_table), sys_features.cpuinfo_table, sizeof(sys_features.cpuinfo_table));
+        if (0 != init_optimized_libs(cpu_features, (uint32_t*)cpuinfo_table, xfrm))
         {
             return -1;
         }

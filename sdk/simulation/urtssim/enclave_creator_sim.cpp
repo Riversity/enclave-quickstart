@@ -44,6 +44,7 @@
 #include "rts_sim.h"
 #include <assert.h>
 #include <time.h>
+#include <stdlib.h>
 #include "sgx_enclave_common.h"
 #include <map>
 #include <openssl/evp.h>
@@ -244,16 +245,27 @@ int EnclaveCreatorSim::initialize(sgx_enclave_id_t enclave_id)
     memcpy_s(&(global_data_sim_ptr->cpusvn_sim),sizeof(global_data_sim_ptr->cpusvn_sim), &temp_cpusvn, sizeof(temp_cpusvn));
 
 
-    //Since CPUID instruction is NOT supported within enclave, we emuerate the cpu features here and send to tRTS.
+    // Since CPUID instruction is NOT supported within enclave, emulate features in uRTS and send to tRTS.
+    uint32_t cpuinfo_table[8][4] = {{0}};
     system_features_t info;
+    uint64_t *enclave_ptr = NULL;
     memset(&info, 0, sizeof(system_features_t));
     get_cpu_features(&info.cpu_features);
     get_cpu_features_ext(&info.cpu_features_ext);
-    init_cpuinfo((uint32_t *)info.cpuinfo_table);
+    init_cpuinfo((uint32_t *)cpuinfo_table);
+    memcpy_s(info.cpuinfo_table, sizeof(info.cpuinfo_table), cpuinfo_table, sizeof(cpuinfo_table));
     info.system_feature_set[0] |= (1ULL << SYS_FEATURE_EXTEND);
     info.size = sizeof(system_features_t);
     info.version = SDK_VERSION_1_5;
     info.sealed_key = enclave->get_sealed_key();
+    enclave_ptr = (uint64_t *)calloc(1, ENCLAVE_INIT_PTR_BUF_SIZE);
+    if (enclave_ptr == NULL)
+    {
+        return SGX_ERROR_OUT_OF_MEMORY;
+    }
+    enclave->set_write_buffer(enclave_ptr);
+    info.enclave_ptr = enclave_ptr;
+    info.enclave_ptr_size = ENCLAVE_INIT_PTR_BUF_SIZE;
     status = enclave->ecall(ECMD_INIT_ENCLAVE, NULL, reinterpret_cast<void *>(&info));
     //free the tcs used by initialization;
     enclave->get_thread_pool()->reset();
@@ -263,6 +275,8 @@ int EnclaveCreatorSim::initialize(sgx_enclave_id_t enclave_id)
     }
     else
     {
+        free(enclave_ptr);
+        enclave->set_write_buffer(NULL);
         SE_TRACE(SE_TRACE_WARNING, "initialize enclave failed: 0x%0x\n", status);
         return SGX_ERROR_UNEXPECTED;
     }

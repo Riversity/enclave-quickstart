@@ -101,4 +101,11 @@ int sgx_get_enclave_file_handle()
     printf("Please use the correct uRTS library from PSW package.\n");
     return SGX_ERROR_FEATURE_NOT_SUPPORTED;
 }
+
+/* VALIDATION HOOK */
+int sgx_read_enclave_file_by_rva()
+{
+    printf("Please use the correct uRTS library from PSW package.\n");
+    return SGX_ERROR_FEATURE_NOT_SUPPORTED;
+}
 #endif
