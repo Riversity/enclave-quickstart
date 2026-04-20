@@ -11,6 +11,7 @@
 extern uint64_t *enclave_ptr;
 extern uint64_t enclave_ptr_size;
 
+static const uint64_t SGX_EMA_STATE_PENDING = 0x8ULL; // same as ema.c
 const uint8_t __attribute__((section(SGX_HASH_SEC_NAME))) sgx_hash_sec_buf[SGX_HASH_SEC_SIZE] __attribute__((used, aligned (MUSE_PAGE_SIZE))) = {};
 
 const uint8_t* get_hash_sec_ptr()
@@ -106,6 +107,33 @@ static sgx_status_t derive_4k_page_sec_info_flags(
     return SGX_SUCCESS;
 }
 
+static bool hash_bitmap_has_page_4k(const sgx_hash_section_t* hash_sec, uint64_t page_va_4k)
+{
+    if (hash_sec == NULL || hash_sec->bitmap_size == 0 || hash_sec->bitmap_num_pages == 0)
+    {
+        return false;
+    }
+
+    const uint64_t page_idx_4k = page_va_4k >> 12;
+    if (page_idx_4k < hash_sec->bitmap_base_page_idx)
+    {
+        return false;
+    }
+
+    const uint64_t bit_idx = page_idx_4k - hash_sec->bitmap_base_page_idx;
+    if (bit_idx >= hash_sec->bitmap_num_pages)
+    {
+        return false;
+    }
+    if ((bit_idx >> 3U) >= hash_sec->bitmap_size)
+    {
+        return false;
+    }
+
+    const uint8_t* bitmap = sgx_hash_section_bitmap_const(hash_sec);
+    return (bitmap[bit_idx >> 3U] & (uint8_t)(1U << (bit_idx & 7U))) != 0;
+}
+
 // derive page_va hash and optional sec_info flags
 sgx_status_t sgx_hash_derive_page_va_hash(
     uint64_t page_va,
@@ -192,7 +220,7 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
     return SGX_SUCCESS;
 }
 
-sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t page_shift)
+sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page_shift)
 {
     if (!is_valid_page_shift(page_shift))
     {
@@ -211,10 +239,14 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t p
     // EACCEPTCOPY is page-granular (4KB), so iterate every 4KB sub-page in the hash unit.
 
     const sgx_hash_section_t* hash_sec = (const sgx_hash_section_t*)sgx_hash_sec_buf;
-
     for (uint64_t page_off = 0; page_off < page_size; page_off += MUSE_PAGE_SIZE)
     {
         const uint64_t page_va_4k = aligned_page_va + page_off;
+        if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
+        {
+            continue;
+        }
+
         uint64_t page_sec_info_flags = entry->sec_info_flags;
         ret = derive_4k_page_sec_info_flags(hash_sec, entry, page_va_4k, &page_sec_info_flags);
         if (ret != SGX_SUCCESS)
@@ -224,15 +256,34 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t p
 
         sec_info_t sec_info;
         memset(&sec_info, 0, sizeof(sec_info));
-        sec_info.flags = page_sec_info_flags;
-        int eacceptcopy_ret = do_eacceptcopy(&sec_info, (size_t)page_va_4k, (size_t)((const uint8_t*)enclave_ptr + page_off));
-        if (eacceptcopy_ret != 0)
+        sec_info.flags = page_sec_info_flags |= SGX_EMA_STATE_PENDING;
+        if (do_eacceptcopy(&sec_info, (size_t)page_va_4k, (size_t)((const uint8_t*)enclave_ptr + page_off)) != 0)
         {
             return SGX_ERROR_UNEXPECTED;
         }
     }
     return SGX_SUCCESS;
 }
+
+
+static int pf_exception_handler(sgx_exception_info_t *info)
+{
+    if (info == NULL || info->exception_valid == 0 ||
+        info->exception_vector != SGX_EXCEPTION_VECTOR_PF)
+    {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    if (sgx_pf_eacceptcopy_from_enclave_ptr(
+            info->exinfo.faulting_address,
+            SGX_HASH_PAGE_SHIFT_DEFAULT) == SGX_SUCCESS)
+    {
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 
 sgx_status_t sgx_register_pf_exception_handler(void)
 {
@@ -243,7 +294,7 @@ sgx_status_t sgx_register_pf_exception_handler(void)
         return SGX_SUCCESS;
     }
 
-    s_pf_handler_token = sgx_register_exception_handler(1, enclave_ptr_pf_exception_handler);
+    s_pf_handler_token = sgx_register_exception_handler(1, pf_exception_handler);
     if (s_pf_handler_token == NULL)
     {
         return SGX_ERROR_UNEXPECTED;
