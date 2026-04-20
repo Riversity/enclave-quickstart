@@ -79,6 +79,8 @@
 #include <memory>
 #include <sstream>
 #include <iomanip>
+#include <vector>
+#include <algorithm>
 
 #define REL_ERROR_BIT         0x1
 #define INIT_SEC_ERROR_BIT    0x2
@@ -210,17 +212,27 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
     }
     // read hash_section and print it
     const uint8_t* base_addr = mh->base_addr;
-    const uint64_t* num_entries_ptr = GET_PTR(const uint64_t, base_addr, rva);
-    uint64_t num_entries = *num_entries_ptr;
-    se_trace(SE_TRACE_DEBUG, "Number of hashed pages written: %llu\n", num_entries);
-    muse_page_hash_t* page_hash_ptr = GET_PTR(muse_page_hash_t, base_addr, rva + sizeof(uint8_t));
-    for(uint64_t i = 0; i < num_entries; i++) {
-        se_trace(SE_TRACE_DEBUG, "Hashed Page VA: 0x%llx, Flags=0x%llx, Hash: ",
-                 page_hash_ptr[i].page_va, page_hash_ptr[i].sec_info_flags);
-        for(unsigned int j = 0; j < SGX_HASH_SIZE; j++) {
+    const sgx_hash_section_t* hash_sec = GET_PTR(const sgx_hash_section_t, base_addr, rva);
+    se_trace(SE_TRACE_DEBUG, "Number of hashed pages written: %llu\n", hash_sec->num_entries);
+    se_trace(SE_TRACE_DEBUG, "4K bitmap base idx=%llu, pages=%llu, bytes=%llu\n",
+             hash_sec->bitmap_base_page_idx, hash_sec->bitmap_num_pages, hash_sec->bitmap_size);
+
+    const muse_page_hash_t* page_hash_ptr = sgx_hash_section_entries_const(hash_sec);
+    const muse_page_seg_t* seg_ptr = sgx_hash_section_segs_const(hash_sec);
+    se_trace(SE_TRACE_DEBUG, "Total segs: %llu\n", hash_sec->num_segs);
+    for (uint64_t i = 0; i < hash_sec->num_entries; i++) {
+        se_trace(SE_TRACE_DEBUG, "Hashed Page VA: 0x%llx, Flags=0x%llx, seg_idx=%u, seg_count=%u, Hash: ",
+                 page_hash_ptr[i].page_va, page_hash_ptr[i].sec_info_flags,
+                 page_hash_ptr[i].seg_idx, page_hash_ptr[i].seg_count);
+        for (unsigned int j = 0; j < SGX_HASH_SIZE; j++) {
             se_trace(SE_TRACE_DEBUG, "%02x", page_hash_ptr[i].hash[j]);
         }
         se_trace(SE_TRACE_DEBUG, "\n");
+        for (uint32_t k = 0; k < page_hash_ptr[i].seg_count; ++k) {
+            const muse_page_seg_t& seg = seg_ptr[page_hash_ptr[i].seg_idx + k];
+            se_trace(SE_TRACE_DEBUG, "    seg[%u]: va=0x%llx size=0x%llx flags=0x%llx\n",
+                     k, seg.page_va, seg.size, seg.sec_info_flags);
+        }
     }
     close_handle(fh);
 }
@@ -282,7 +294,13 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
     // (elfparser.h get_sections without core and calculate hash of them)
 
     std::vector<Section *> sections = parser->get_sections();
-    
+
+    // Sort sections by rva so aligned hash-unit pages are enumerated in ascending order.
+    std::sort(sections.begin(), sections.end(),
+              [](const Section* a, const Section* b) {
+                  return a->get_rva() < b->get_rva();
+              });
+
     // get hash_section
     const Section* hash_section = parser->get_core_section_by_name("HASH");
 
@@ -292,76 +310,164 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
         return false;
     }
 
-    
-    // hash_section muse hash start address
-    uint64_t muse_buf_offset = hash_section->get_rva() + sizeof(uint64_t); // skip num_entries 
-    // create a 4k buffer ready to fill in the file enclave_tmp.so
-    uint8_t* buf = new uint8_t[SE_PAGE_SIZE];
-    uint64_t buf_offset = 0;
+    std::vector<muse_page_hash_t> hashed_pages;
+    std::vector<muse_page_seg_t> all_segs;
+    hashed_pages.reserve(sections.size() * 2);
+    all_segs.reserve(sections.size() * 2);
+
+    // Scratch buffer used to assemble one hash unit from (possibly) multiple sections.
+    std::vector<uint8_t> page_buf((size_t)hash_unit_size_u64, 0);
     unsigned int digest_len = SGX_HASH_SIZE;
-    uint64_t hashed_page_start = UINT64_MAX; // store hashed page start address
-    uint64_t num_hashed_pages = 0;
+    bool any_hashed = false;
+    uint64_t max_hashed_page_start = 0; // track across sections to dedup reverse-order pages
 
-    for(Section* sec: sections) {
-        // 
-        const void *source = sec->raw_data();
-        /* src_offset store offset of ptr source*/
-        uint64_t sec_page_offset = sec->get_rva() & hash_unit_mask;
-        uint64_t sec_page_end = (sec->get_rva() + sec->virtual_size() + hash_unit_size_u64 - 1) & hash_unit_mask;
-        
+    for (size_t i = 0; i < sections.size(); ++i) {
+        Section* sec = sections[i];
+        const uint64_t sec_page_start = sec->get_rva() & hash_unit_mask;
+        const uint64_t sec_page_end = (sec->get_rva() + sec->virtual_size() + hash_unit_size_u64 - 1) & hash_unit_mask;
 
-        se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_offset);
+        se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_start);
 
-        while(sec_page_offset < sec_page_end) {
-            uint64_t page_start = sec_page_offset;
-            
-            // check if page hashed (due to alignment)
-            if(page_start == hashed_page_start) {
-                sec_page_offset += hash_unit_size_u64;
+        for (uint64_t page_start = sec_page_start; page_start < sec_page_end;
+             page_start += hash_unit_size_u64) {
+            // Pages inside each section are monotonically ascending; across sections
+            // (sorted by rva) a later section's first aligned page can revisit an
+            // already-hashed one, so dedup against the running max.
+            if (any_hashed && page_start <= max_hashed_page_start) {
                 continue;
-            } else {
-                hashed_page_start = page_start;
             }
+            max_hashed_page_start = page_start;
+            any_hashed = true;
 
-            // check if in core interval
             if (parser->is_in_core_interval(page_start)) {
-                sec_page_offset += hash_unit_size_u64;
                 continue;
             }
 
-            // Only hash complete 2^k blocks that are fully covered by this section's raw range.
-            if (page_start < sec->get_rva() ||
-                page_start + hash_unit_size_u64 > sec->get_rva() + sec->virtual_size())
-            {
-                sec_page_offset += hash_unit_size_u64;
+            // Assemble this hash unit from every section that overlaps it and
+            // append each overlapping (va, size, flags) to the centralized segs list.
+            std::fill(page_buf.begin(), page_buf.end(), 0);
+            muse_page_hash_t page_hash = {};
+            page_hash.page_va = page_start;
+            const uint32_t seg_start_idx = (uint32_t)all_segs.size();
+            uint32_t seg_count = 0;
+            bool has_coverage = false;
+
+            for (size_t j = 0; j < sections.size(); ++j) {
+                const Section* s = sections[j];
+                const uint64_t s_rva = s->get_rva();
+                const uint64_t s_end = s_rva + s->virtual_size();
+                if (s_rva >= page_start + hash_unit_size_u64) {
+                    // sections are sorted by rva; no later section can overlap either.
+                    break;
+                }
+                if (s_end <= page_start) {
+                    continue;
+                }
+
+                const uint64_t ov_s = (s_rva > page_start) ? s_rva : page_start;
+                const uint64_t ov_e = (s_end < page_start + hash_unit_size_u64)
+                                         ? s_end : (page_start + hash_unit_size_u64);
+                const uint64_t seg_len = ov_e - ov_s;
+                memcpy(page_buf.data() + (ov_s - page_start),
+                       reinterpret_cast<const uint8_t*>(s->raw_data()) + (ov_s - s_rva),
+                       (size_t)seg_len);
+                has_coverage = true;
+
+                muse_page_seg_t seg = {};
+                seg.page_va = ov_s;
+                seg.size = seg_len;
+                seg.sec_info_flags = s->get_si_flags();
+                all_segs.push_back(seg);
+                seg_count++;
+            }
+
+            if (!has_coverage) {
                 continue;
             }
-            num_hashed_pages++;
+            
             /*
                 hash the aligned page content using enclave_protected_key (unforgable)
                 written to hash_sections <va, hash>
             */
+            page_hash.seg_idx = seg_start_idx;
+            page_hash.seg_count = seg_count;
+            page_hash.sec_info_flags = all_segs[seg_start_idx].sec_info_flags;
             sgx_status_t hash_status = hash_muse_page(
-                reinterpret_cast<const uint8_t*>(source) + (page_start - sec->get_rva()), page_start, sec->get_si_flags(), &digest_len,
-                &buf, buf_offset, muse_buf_offset, output_file, hash_unit_size);
-            if(hash_status != SGX_SUCCESS) {
-                se_trace(SE_TRACE_ERROR, "Failed to hash section at rva 0x%llx\n", sec_page_offset);
+                page_buf.data(), page_start, page_hash.sec_info_flags,
+                &digest_len, &page_hash, hash_unit_size);
+            if (hash_status != SGX_SUCCESS) {
+                se_trace(SE_TRACE_ERROR, "Failed to hash page at rva 0x%llx\n", page_start);
                 close_handle(fh);
                 return false;
-            } 
-            sec_page_offset += hash_unit_size_u64;
+            }
+            hashed_pages.push_back(page_hash);
         }
-        se_trace(SE_TRACE_DEBUG, "Finished hashing section at rva 0x%llx, size 0x%llx\n", sec->get_rva(), sec->virtual_size()); 
+        se_trace(SE_TRACE_DEBUG, "Finished hashing section at rva 0x%llx, size 0x%llx\n", sec->get_rva(), sec->virtual_size());
     }
-    // write remaining buf to file
-    if(buf_offset > 0) {
-        write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, buf, buf_offset, (long)muse_buf_offset);
-        delete[] buf;
+    // hashed_pages are already in ascending page_va order by construction; no sort needed.
+
+    sgx_hash_section_t hash_header = {};
+    hash_header.num_entries = (uint64_t)hashed_pages.size();
+    hash_header.num_segs = (uint64_t)all_segs.size();
+    std::vector<uint8_t> page_bitmap;
+    if (!hashed_pages.empty()) {
+        const uint64_t min_page_idx_4k = hashed_pages.front().page_va >> SGX_HASH_PAGE_SHIFT_MIN;
+        const uint64_t max_page_idx_4k = hashed_pages.back().page_va >> SGX_HASH_PAGE_SHIFT_MIN;
+        hash_header.bitmap_base_page_idx = min_page_idx_4k;
+        hash_header.bitmap_num_pages = max_page_idx_4k - min_page_idx_4k + 1;
+        hash_header.bitmap_size = (hash_header.bitmap_num_pages + 7U) >> 3U;
+        page_bitmap.assign((size_t)hash_header.bitmap_size, 0);
+        for (const muse_page_hash_t& page_hash : hashed_pages) {
+            const uint64_t bit_idx = (page_hash.page_va >> SGX_HASH_PAGE_SHIFT_MIN) - hash_header.bitmap_base_page_idx;
+            page_bitmap[(size_t)(bit_idx >> 3U)] |= (uint8_t)(1U << (bit_idx & 7U));
+        }
     }
-    // write num_entries to file head
-    write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, (uint8_t*)&num_hashed_pages, sizeof(uint64_t), (long)hash_section->get_rva());
+
+    const uint64_t entries_bytes = hash_header.num_entries * (uint64_t)sizeof(muse_page_hash_t);
+    const uint64_t segs_bytes    = hash_header.num_segs    * (uint64_t)sizeof(muse_page_seg_t);
+    const uint64_t total_bytes   = (uint64_t)sizeof(sgx_hash_section_t) + entries_bytes + segs_bytes + hash_header.bitmap_size;
+    if (total_bytes > SGX_HASH_SEC_SIZE) {
+        se_trace(SE_TRACE_ERROR, ".sgx_hash overflow: need 0x%llx bytes, section size 0x%x\n",
+                 total_bytes, SGX_HASH_SEC_SIZE);
+        close_handle(fh);
+        return false;
+    }
+
+    const uint64_t hash_rva = (uint64_t)hash_section->get_rva();
+    if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
+                           reinterpret_cast<uint8_t*>(&hash_header), sizeof(hash_header), (long)hash_rva) == false) {
+        close_handle(fh);
+        return false;
+    }
+    if (!hashed_pages.empty()) {
+        if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
+                               reinterpret_cast<uint8_t*>(hashed_pages.data()),
+                               (size_t)entries_bytes,
+                               (long)(hash_rva + sizeof(sgx_hash_section_t))) == false) {
+            close_handle(fh);
+            return false;
+        }
+    }
+    if (!all_segs.empty()) {
+        if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
+                               reinterpret_cast<uint8_t*>(all_segs.data()),
+                               (size_t)segs_bytes,
+                               (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes)) == false) {
+            close_handle(fh);
+            return false;
+        }
+    }
+    if (!page_bitmap.empty()) {
+        if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, page_bitmap.data(),
+                               page_bitmap.size(),
+                               (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes + segs_bytes)) == false) {
+            close_handle(fh);
+            return false;
+        }
+    }
     // test file is written
-    test_data_written_to_file(output_file, (uint64_t)hash_section->get_rva());
+    test_data_written_to_file(output_file, hash_rva);
+    close_handle(fh);
     return true;
 }
 

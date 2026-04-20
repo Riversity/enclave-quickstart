@@ -18,18 +18,72 @@ extern "C" {
 #define SGX_HASH_PAGE_SHIFT_MIN 12
 #define SGX_HASH_PAGE_SHIFT_MAX 31
 #define SGX_HASH_PAGE_SHIFT_DEFAULT SGX_HASH_PAGE_SHIFT_MIN
-#define MUSE_PAGE_SIZE (1ULL<<SGX_HASH_PAGE_SHIFT_DEFAULT)  // 4KB
+#define MUSE_PAGE_SIZE (0x1000)  // 4KB
+
+typedef struct _muse_page_seg_t {
+    uint64_t page_va;          // enclave VA where this segment starts
+    uint64_t size;             // segment length in bytes
+    uint64_t sec_info_flags;   // SGX SECINFO flags for this segment
+} muse_page_seg_t;
 
 typedef struct _muse_page_hash_t {
-    uint64_t page_va;   // enclave VA, page-aligned
-    uint8_t  hash[32];  // SHA256
-    uint64_t sec_info_flags; // SGX SECINFO flags for this page
+    uint64_t page_va;          // enclave VA, hash-unit-aligned
+    uint8_t  hash[32];         // SHA256
+    uint64_t sec_info_flags;   // primary flags; equals segs[seg_idx].sec_info_flags when seg_count > 0
+    uint32_t seg_idx;          // index into sgx_hash_section_t segs[] for the first segment
+    uint32_t seg_count;        // number of consecutive segs that belong to this entry
 } muse_page_hash_t;
 
 typedef struct _sgx_hash_section_t {
-    uint8_t num_entries;
-    muse_page_hash_t entries[]; // variable length array
+    uint64_t num_entries;          // number of valid records in entries[]
+    uint64_t num_segs;             // number of valid records in segs[]
+    uint64_t bitmap_base_page_idx; // 4K page index for bitmap bit 0
+    uint64_t bitmap_num_pages;     // number of 4K pages described by bitmap
+    uint64_t bitmap_size;          // bitmap bytes, expected ceil(bitmap_num_pages / 8)
+    muse_page_hash_t entries[];    // layout: [entries][segs][bitmap]
 } sgx_hash_section_t;
+
+static inline muse_page_hash_t* sgx_hash_section_entries(sgx_hash_section_t* sec)
+{
+    return sec->entries;
+}
+
+static inline const muse_page_hash_t* sgx_hash_section_entries_const(const sgx_hash_section_t* sec)
+{
+    return sec->entries;
+}
+
+static inline muse_page_seg_t* sgx_hash_section_segs(sgx_hash_section_t* sec)
+{
+    // Cast via void* to suppress alignment warning: sizeof(sgx_hash_section_t)
+    // and sizeof(muse_page_hash_t) are both multiples of 8, and sec itself is
+    // 8-byte aligned, so the resulting address satisfies muse_page_seg_t's
+    // alignment requirement.
+    void* p = (uint8_t*)sec + sizeof(sgx_hash_section_t)
+              + (size_t)sec->num_entries * sizeof(muse_page_hash_t);
+    return (muse_page_seg_t*)p;
+}
+
+static inline const muse_page_seg_t* sgx_hash_section_segs_const(const sgx_hash_section_t* sec)
+{
+    const void* p = (const uint8_t*)sec + sizeof(sgx_hash_section_t)
+                    + (size_t)sec->num_entries * sizeof(muse_page_hash_t);
+    return (const muse_page_seg_t*)p;
+}
+
+static inline uint8_t* sgx_hash_section_bitmap(sgx_hash_section_t* sec)
+{
+    return (uint8_t*)sec + sizeof(sgx_hash_section_t)
+           + (size_t)sec->num_entries * sizeof(muse_page_hash_t)
+           + (size_t)sec->num_segs * sizeof(muse_page_seg_t);
+}
+
+static inline const uint8_t* sgx_hash_section_bitmap_const(const sgx_hash_section_t* sec)
+{
+    return (const uint8_t*)sec + sizeof(sgx_hash_section_t)
+           + (size_t)sec->num_entries * sizeof(muse_page_hash_t)
+           + (size_t)sec->num_segs * sizeof(muse_page_seg_t);
+}
 
 // Declaration only; definition with section/used/aligned attributes lives in sdk/section/sgx_sections.cpp
 extern const uint8_t sgx_hash_sec_buf[SGX_HASH_SEC_SIZE];

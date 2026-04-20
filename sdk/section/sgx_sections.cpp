@@ -1,4 +1,5 @@
 #include "sgx_sections.h"
+#include "sgx_error.h"
 #include "sgx_tcrypto.h"
 #include "mbusafecrt.h"
 #include "sgx_trts.h"
@@ -17,74 +18,139 @@ const uint8_t* get_hash_sec_ptr()
     return sgx_hash_sec_buf;
 }
 
-// derive page_va hash and optional sec_info flags
-sgx_status_t sgx_hash_derive_page_va_hash(
-    uint64_t page_va,
-    uint32_t page_shift,
-    uint8_t *hash,
-    uint64_t *sec_info_flags)
-{
-    sgx_status_t ret = SGX_SUCCESS;    
-
-    sgx_hash_section_t* hash_sec = (sgx_hash_section_t*)sgx_hash_sec_buf;
-    if (hash == nullptr || page_shift < 12 || page_shift >= 64) {
-        return SGX_ERROR_INVALID_PARAMETER;
-    }
-    if (hash_sec->num_entries * sizeof(muse_page_hash_t) + sizeof(sgx_hash_section_t) > SGX_HASH_SEC_SIZE) {
-        return SGX_ERROR_UNEXPECTED;
-    }
-
-    const uint64_t page_size = 1ULL << page_shift;
-    const uint64_t page_mask = ~(page_size - 1);
-    const uint64_t aligned_page_va = page_va & page_mask;
-
-    if (hash_sec->num_entries == 0) {
-        return SGX_ERROR_INVALID_PARAMETER;
-    }
-
-    // search the page_va via binary lifting
-    uint64_t offset = 1ULL << (63 - __builtin_clzll(hash_sec->num_entries));
-    uint64_t index = 0;
-    while(offset > 0) {
-        if (index + offset - 1 < hash_sec->num_entries && hash_sec->entries[index + offset - 1].page_va <= aligned_page_va) {
-            index += offset;
-        }
-        offset >>= 1;
-    }
-    if (index == 0 || hash_sec->entries[index - 1].page_va != aligned_page_va) {
-        return SGX_ERROR_INVALID_PARAMETER;
-    }
-    // copy the hash
-    memcpy_s(hash, SGX_HASH_SIZE, hash_sec->entries[index - 1].hash, SGX_HASH_SIZE);
-    if (sec_info_flags != NULL)
-    {
-        *sec_info_flags = hash_sec->entries[index - 1].sec_info_flags;
-    }
-    return ret;
-}
-
 static bool is_valid_page_shift(uint32_t page_shift)
 {
     return page_shift >= SGX_HASH_PAGE_SHIFT_MIN && page_shift <= SGX_HASH_PAGE_SHIFT_MAX;
 }
 
+static sgx_status_t find_hash_entry(
+    const sgx_hash_section_t* hash_sec,
+    uint64_t aligned_page_va,
+    const muse_page_hash_t** out_entry)
+{
+    if (hash_sec == NULL || out_entry == NULL || hash_sec->num_entries == 0)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    const muse_page_hash_t* entries = sgx_hash_section_entries_const(hash_sec);
+    uint64_t offset = 1ULL << (63 - __builtin_clzll(hash_sec->num_entries));
+    uint64_t index = 0;
+    while (offset > 0)
+    {
+        if (index + offset - 1 < hash_sec->num_entries &&
+            entries[index + offset - 1].page_va <= aligned_page_va)
+        {
+            index += offset;
+        }
+        offset >>= 1;
+    }
+    if (index == 0 || entries[index - 1].page_va != aligned_page_va)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    *out_entry = &entries[index - 1];
+    return SGX_SUCCESS;
+}
+
+static sgx_status_t derive_4k_page_sec_info_flags(
+    const sgx_hash_section_t* hash_sec,
+    const muse_page_hash_t* entry,
+    uint64_t page_va_4k,
+    uint64_t* sec_info_flags)
+{
+    if (hash_sec == NULL || entry == NULL || sec_info_flags == NULL)
+    {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    uint64_t derived_flags = SI_FLAG_NONE;
+    bool has_overlap = false;
+    const uint64_t page_end = page_va_4k + MUSE_PAGE_SIZE;
+    // TODO simplify segs logic
+    if (entry->seg_count > 0)
+    {
+        const uint64_t seg_begin = (uint64_t)entry->seg_idx;
+        const uint64_t seg_end = seg_begin + (uint64_t)entry->seg_count;
+
+        const muse_page_seg_t* segs = sgx_hash_section_segs_const(hash_sec);
+        for (uint64_t i = seg_begin; i < seg_end; ++i)
+        {
+            const muse_page_seg_t* seg = &segs[i];
+            if (seg->size == 0)
+            {
+                continue;
+            }
+
+            const uint64_t seg_end_va = seg->page_va + seg->size;
+            if (seg->page_va >= page_end || seg_end_va <= page_va_4k)
+            {
+                continue;
+            }
+
+            if (!has_overlap)
+            {
+                derived_flags = seg->sec_info_flags;
+                has_overlap = true;
+                break;
+            }
+            else if (derived_flags != seg->sec_info_flags)
+            {
+                return SGX_ERROR_INVALID_PARAMETER;
+            }
+        }
+    }
+
+    *sec_info_flags = derived_flags;
+    return SGX_SUCCESS;
+}
+
+// derive page_va hash and optional sec_info flags
+sgx_status_t sgx_hash_derive_page_va_hash(
+    uint64_t page_va,
+    uint32_t page_shift,
+    uint8_t *hash,
+    const muse_page_hash_t** out_entry)
+{
+    sgx_status_t ret = SGX_SUCCESS;    
+
+    sgx_hash_section_t* hash_sec = (sgx_hash_section_t*)sgx_hash_sec_buf;
+    if (hash == nullptr || !is_valid_page_shift(page_shift)) {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+    // pf handler logic: skip thorough validation checks
+
+    const uint64_t page_size = 1ULL << page_shift;
+    const uint64_t page_mask = ~(page_size - 1);
+    const uint64_t aligned_page_va = page_va & page_mask;
+
+    if ((ret = find_hash_entry(hash_sec, aligned_page_va, out_entry)) != SGX_SUCCESS)
+    {
+        return ret;
+    }
+    memcpy_s(hash, SGX_HASH_SIZE, (*out_entry)->hash, SGX_HASH_SIZE);
+    return SGX_SUCCESS;
+}
+
+
+
 // enclave_ptr is untrusted host memory; copy it into trusted memory first.
 SE_DECLSPEC_ALIGN(MUSE_PAGE_SIZE) uint8_t trusted_page_copy[MUSE_PAGE_SIZE] = {0};
 
 
-static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shift)
+static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shift, const muse_page_hash_t** out_entry)
 {
     if (!is_valid_page_shift(page_shift))
     {
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
-    const uint64_t page_size_u64 = 1ULL << page_shift;
-    if (page_size_u64 > UINT32_MAX)
+    const uint64_t page_size = 1ULL << page_shift;
+    if (page_size > UINT32_MAX)
     {
         return SGX_ERROR_INVALID_PARAMETER;
     }
-    const size_t page_size = (size_t)page_size_u64;
 
     if (enclave_ptr == NULL || enclave_ptr_size < page_size)
     {
@@ -105,13 +171,13 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
     }
 
     uint8_t expected_hash[SGX_HASH_SIZE] = {0};
-    sgx_status_t ret = sgx_hash_derive_page_va_hash(page_va, page_shift, expected_hash, derived_sec_info_flags);
+    sgx_status_t ret = sgx_hash_derive_page_va_hash(page_va, page_shift, expected_hash, out_entry);
     if (ret != SGX_SUCCESS)
     {
         return ret;
     }
 
-    sgx_sha256_hash_t actual_hash = {{0}};
+    sgx_sha256_hash_t actual_hash = {0};
     ret = sgx_sha256_msg(trusted_page_copy, (uint32_t)page_size, &actual_hash);
     if (ret != SGX_SUCCESS)
     {
@@ -126,7 +192,7 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
     return SGX_SUCCESS;
 }
 
-sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint64_t sec_info_flags, uint32_t page_shift)
+sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint32_t page_shift)
 {
     if (!is_valid_page_shift(page_shift))
     {
@@ -135,52 +201,37 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint64_t s
 
     const uint64_t page_size = 1ULL << page_shift;
     const uint64_t aligned_page_va = page_va & ~(page_size - 1);
-    uint64_t derived_sec_info_flags = SI_FLAG_NONE;
-    sgx_status_t ret = verify_enclave_ptr_page(aligned_page_va, page_shift, &derived_sec_info_flags);
+    const muse_page_hash_t* entry = NULL;
+    sgx_status_t ret = verify_enclave_ptr_page(aligned_page_va, page_shift, &entry);
     if (ret != SGX_SUCCESS)
     {
         return ret;
     }
 
-    /*
-     * EACCEPTCOPY is page-granular (4KB). Keep current behavior for k=12 and
-     * reserve the shift parameter for future extension.
-     */
-    if (page_size != MUSE_PAGE_SIZE)
-    {
-        return SGX_ERROR_INVALID_PARAMETER;
-    }
+    // EACCEPTCOPY is page-granular (4KB), so iterate every 4KB sub-page in the hash unit.
 
-    sec_info_t sec_info;
-    // [TODO] get attr from layout_table and do batched eaccept 
-    memset(&sec_info, 0, sizeof(sec_info));
-    sec_info.flags = (sec_info_flags != SI_FLAG_NONE) ? sec_info_flags : derived_sec_info_flags;
-    if (sec_info.flags == SI_FLAG_NONE || (sec_info.flags & SI_FLAG_PT_MASK) != SI_FLAG_REG)
-    {
-        return SGX_ERROR_INVALID_PARAMETER;
-    }
+    const sgx_hash_section_t* hash_sec = (const sgx_hash_section_t*)sgx_hash_sec_buf;
 
-    do_eacceptcopy(&sec_info, (size_t)aligned_page_va, (size_t)enclave_ptr);
+    for (uint64_t page_off = 0; page_off < page_size; page_off += MUSE_PAGE_SIZE)
+    {
+        const uint64_t page_va_4k = aligned_page_va + page_off;
+        uint64_t page_sec_info_flags = entry->sec_info_flags;
+        ret = derive_4k_page_sec_info_flags(hash_sec, entry, page_va_4k, &page_sec_info_flags);
+        if (ret != SGX_SUCCESS)
+        {
+            return ret;
+        }
+
+        sec_info_t sec_info;
+        memset(&sec_info, 0, sizeof(sec_info));
+        sec_info.flags = page_sec_info_flags;
+        int eacceptcopy_ret = do_eacceptcopy(&sec_info, (size_t)page_va_4k, (size_t)((const uint8_t*)enclave_ptr + page_off));
+        if (eacceptcopy_ret != 0)
+        {
+            return SGX_ERROR_UNEXPECTED;
+        }
+    }
     return SGX_SUCCESS;
-}
-
-static int enclave_ptr_pf_exception_handler(sgx_exception_info_t *info)
-{
-    if (info == NULL || info->exception_valid == 0 ||
-        info->exception_vector != SGX_EXCEPTION_VECTOR_PF)
-    {
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-
-    if (sgx_pf_eacceptcopy_from_enclave_ptr_ex(
-            info->exinfo.faulting_address,
-            SI_FLAG_NONE,
-            SGX_HASH_PAGE_SHIFT_DEFAULT) == SGX_SUCCESS)
-    {
-        return EXCEPTION_CONTINUE_EXECUTION;
-    }
-
-    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 sgx_status_t sgx_register_pf_exception_handler(void)
