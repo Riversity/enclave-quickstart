@@ -105,6 +105,8 @@ typedef enum _file_path_t
 } file_path_t;
 
 static const uint32_t DEFAULT_GENHASH_PAGE_SHIFT = 12;
+static const uint32_t MIN_GENHASH_PAGE_SHIFT = 12;
+static const uint32_t MAX_GENHASH_PAGE_SHIFT = 31;
 
 
 static int load_enclave(BinParser *parser, metadata_t *metadata)
@@ -253,9 +255,10 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
 static bool hash_muse_sections(const char *dllpath, const char* output_file, uint32_t page_shift)
 {
     assert(dllpath);
-    if (page_shift < 12 || page_shift > 31)
+    if (page_shift < MIN_GENHASH_PAGE_SHIFT || page_shift > MAX_GENHASH_PAGE_SHIFT)
     {
-        se_trace(SE_TRACE_ERROR, "Invalid page_shift %u, expected [12, 31]\n", page_shift);
+        se_trace(SE_TRACE_ERROR, "Invalid page_shift %u, expected [%u, %u]\n",
+                 page_shift, MIN_GENHASH_PAGE_SHIFT, MAX_GENHASH_PAGE_SHIFT);
         return false;
     }
 
@@ -1880,9 +1883,12 @@ int main(int argc, char* argv[])
         {
             char *end_ptr = NULL;
             unsigned long parsed_shift = strtoul(path[HASH_SHIFT], &end_ptr, 10);
-            if (end_ptr == path[HASH_SHIFT] || *end_ptr != '\0' || parsed_shift < 12 || parsed_shift > 31)
+            if (end_ptr == path[HASH_SHIFT] || *end_ptr != '\0' ||
+                parsed_shift < MIN_GENHASH_PAGE_SHIFT || parsed_shift > MAX_GENHASH_PAGE_SHIFT)
             {
-                se_trace(SE_TRACE_ERROR, "Invalid -k value \"%s\", expected integer in [12, 31]\n", path[HASH_SHIFT]);
+                se_trace(SE_TRACE_ERROR,
+                         "Invalid -k value \"%s\", expected integer in [%u, %u]\n",
+                         path[HASH_SHIFT], MIN_GENHASH_PAGE_SHIFT, MAX_GENHASH_PAGE_SHIFT);
                 goto clear_return;
             }
             hash_page_shift = (uint32_t)parsed_shift;

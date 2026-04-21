@@ -84,7 +84,8 @@ else
 endif
 
 App_Cpp_Files := App/App.cpp $(wildcard App/Edger8rSyntax/*.cpp) $(wildcard App/TrustedLibrary/*.cpp)
-App_Include_Paths := -IInclude -IApp -I$(SGX_SDK)/include
+SGX_INTERNAL_INCLUDE := $(SGX_SDK)/../common/inc/internal
+App_Include_Paths := -IInclude -IApp -I$(SGX_SDK)/include -I$(SGX_INTERNAL_INCLUDE)
 
 App_C_Flags := -fPIC -Wno-attributes $(App_Include_Paths)
 
@@ -157,6 +158,7 @@ Enclave_tmp_Name := enclave_tmp.so
 Signed_Enclave_Name := enclave.signed.so
 Enclave_Config_File := Enclave/Enclave.config.xml
 Enclave_Test_Key := Enclave/Enclave_private_test.pem
+GENHASH_PAGE_SHIFT ?=
 
 ifeq ($(SGX_MODE), HW)
 ifeq ($(SGX_DEBUG), 1)
@@ -260,7 +262,7 @@ $(Enclave_Name): Enclave/Enclave_t.o $(Enclave_Cpp_Objects)
 .PHONY: genhash_for_enclave
 genhash_for_enclave:
 	@echo "Generate hash section for muse pages in enclave."
-	@$(SGX_ENCLAVE_SIGNER) genhash -enclave $(Enclave_Name) -out $(Enclave_tmp_Name) -config $(Enclave_Config_File)
+	@$(SGX_ENCLAVE_SIGNER) genhash -enclave $(Enclave_Name) -out $(Enclave_tmp_Name) -config $(Enclave_Config_File) $(if $(strip $(GENHASH_PAGE_SHIFT)),-k $(GENHASH_PAGE_SHIFT),)
 	@echo "GENHASH =>  $@"
 
 $(Signed_Enclave_Name): $(Enclave_Name) genhash_for_enclave
