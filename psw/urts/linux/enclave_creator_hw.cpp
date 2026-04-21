@@ -231,6 +231,22 @@ int EnclaveCreatorHW::add_enclave_page(sgx_enclave_id_t enclave_id, void *src, u
     return error_api2urts(enclave_error);
 }
 
+int EnclaveCreatorHW::alloc_muse_page(sgx_enclave_id_t enclave_id, uint64_t rva, uint32_t page_attr)
+{
+    uint32_t enclave_error = ENCLAVE_ERROR_SUCCESS;
+    uint32_t alloc_ret = enclave_alloc((void *)(enclave_id + rva),
+                                       SE_PAGE_SIZE,
+                                       0,
+                                       page_attr,
+                                       &enclave_error);
+    if (alloc_ret != ENCLAVE_ERROR_SUCCESS)
+    {
+        return SGX_ERROR_UNEXPECTED;
+    }
+
+    return SGX_SUCCESS;
+}
+
 int EnclaveCreatorHW::try_init_enclave(sgx_enclave_id_t enclave_id, enclave_css_t *enclave_css, token_t *launch)
 {
     UNUSED(launch);

@@ -395,22 +395,16 @@ int CLoader::build_muse_pages()
                 continue;
             }
 
-            uint32_t enclave_error = ENCLAVE_ERROR_SUCCESS;
-            uint32_t alloc_ret = enclave_alloc((void *)(ENCLAVE_ID_IOCTL + rva),
-                                               SE_PAGE_SIZE,
-                                               0,
-                                               page_attr,
-                                               &enclave_error);
-            if (alloc_ret != ENCLAVE_ERROR_SUCCESS)
+            ret = get_enclave_creator()->alloc_muse_page(ENCLAVE_ID_IOCTL, rva, page_attr);
+            if (ret != SGX_SUCCESS)
             {
                 se_trace(SE_TRACE_WARNING,
-                         "Failed to map MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx, alloc_ret=0x%x, enclave_error=0x%x\n",
+                         "Failed to map MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx, ret=0x%x\n",
                          rva,
                          page_attr,
                          sec->get_si_flags(),
-                         alloc_ret,
-                         enclave_error);
-                return SGX_ERROR_UNEXPECTED;
+                         ret);
+                return ret;
             }
 
             max_allocated_page = rva;
