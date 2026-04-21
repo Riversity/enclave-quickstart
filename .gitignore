@@ -1,3 +1,6 @@
+# common 
+.vscode/
+
 #object file
 *.o
 
@@ -15,8 +18,11 @@
 *_t.h
 
 #output files
+/linux/installer/common/sdk
 /build/
 /linux/installer/bin/*.bin
+/sgxsdk/
+/sdk_orig/
 
 # files downloaded in preparation phase
 BSD-3-Clause.txt
@@ -48,8 +54,22 @@ external/rdrand/src/test
 external/*
 *.log
 .cache/**
-.vscode/**
 linux/**/*
 sgxsdk/**/*
 **/*dmp
 **app
+
+# app make generated files
+.config_HW_DEBUG_x64
+app
+app.asm
+enclave.asm
+*.pem
+
+# temporary test file
+SampleEnclaveFork
+trts_lib
+
+*.token
+
+newsdk
