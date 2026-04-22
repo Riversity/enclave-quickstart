@@ -592,6 +592,7 @@ bool build_regular_sections(const uint8_t* start_addr,
     unsigned section_count = 1; /* Definition only used with se_trace(SE_TRACE_DEBUG) below */
 
     core_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_core");
+    // [todo]
     hash_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_hash");
     if (get_meta_property(start_addr, elf_hdr, metadata_offset, metadata_block_size) == false)
         return false;
@@ -676,7 +677,7 @@ const Section* get_max_rva_section(const std::vector<Section*> sections)
 ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len)
     :m_start_addr(start_addr), m_len(len), m_bin_fmt(BF_UNKNOWN),
      m_tls_section(NULL), m_core_section(NULL), m_hash_section(NULL),
-     m_metadata_offset(0), m_metadata_block_size(0)
+     m_metadata_offset(0), m_metadata_block_size(0) //[todo]
 {
     memset(&m_dyn_info, 0, sizeof(m_dyn_info));
 }
@@ -734,7 +735,7 @@ sgx_status_t ElfParser::run_parser()
         return SGX_ERROR_INVALID_ENCLAVE;
     }
     /* build regular sections */
-    if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size))
+    if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size)) //[todo]
     {
         build_validate_ranges(m_valid_ranges);
         build_core_interval_ranges(elf_hdr, m_core_interval_ranges);
@@ -971,23 +972,26 @@ const Section* ElfParser::get_tls_section() const
     return m_tls_section;
 }
 
-const Section* ElfParser::get_core_section_by_name(const char* name) const
+// const Section* ElfParser::get_core_section_by_name(const char* name) const
+// { // [todo] deprecate???
+//     if (name == NULL)
+//         return NULL;
+
+//     // if (strcmp(name, "CORE") == 0)
+//     //     return m_core_section;
+
+//     if (strcmp(name, "HASH") == 0)
+//         return m_hash_section;
+
+//     SE_TRACE_DEBUG("Unknown core section name: %s\n", name);
+
+//     return NULL;
+// }
+
+const Section* ElfParser::get_hash_section() const
 {
-    if (name == NULL)
-        return NULL;
-
-    if (strcmp(name, "CORE") == 0)
-        return m_core_section;
-
-    if (strcmp(name, "HASH") == 0)
-        return m_hash_section;
-
-    SE_TRACE_DEBUG("Unknown core section name: %s\n", name);
-    
-    return NULL;
+    return m_hash_section;
 }
-
-
 
 uint64_t ElfParser::get_symbol_rva(const char* name) const
 {

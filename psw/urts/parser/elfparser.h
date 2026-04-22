@@ -61,6 +61,38 @@ public:
 
     uint64_t get_len() const;
 
+    // const char* const core_sections_name[29] = {
+    //     ".interp",
+    //     ".dynamic",
+    //     ".dynstr",
+    //     ".dynsym",
+    //     ".gnu.hash",
+    //     ".hash",
+    //     ".rela.dyn",
+    //     ".rela.plt",
+    //     ".rela.data",
+    //     ".rela.rodata",
+    //     ".rela.init",
+    //     ".rela.fini",
+    //     ".rela.text",
+    //     ".rel.dyn",
+    //     ".rel.plt",
+    //     ".rel.data",
+    //     ".rel.rodata",
+    //     ".rel.init",
+    //     ".rel.fini",
+    //     ".rel.text",
+    //     ".got",
+    //     ".plt",
+    //     ".plt.got",
+    //     ".pcltbl",
+    //     ".shstrtab",
+    //     ".note.sgxmeta",
+    //     ".nipx",
+    //     ".text",
+    //     ".sgx_core"
+    // };
+
     // The `section' here is a section in PE's concept.
     // It is in fact a `segment' in ELF's view.
     const std::vector<Section *>& get_sections() const;
@@ -71,8 +103,8 @@ public:
     bool is_in_core_interval(uint64_t page_start) const;
 
     // [cjh addition] customized sections (like hash, core)
-    const Section* get_core_section_by_name(const char *name) const;
-    
+    // const Section* get_core_section_by_name(const char *name) const;
+    const Section* get_hash_section() const;
 
     const Section* get_tls_section() const;
     uint64_t get_symbol_rva(const char* name) const;
