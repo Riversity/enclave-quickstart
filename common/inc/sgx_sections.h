@@ -14,7 +14,7 @@ extern "C" {
 #define SGX_MUSE_SEC_NAME      ".sgx_muse"
 #define SGX_HASH_SEC_NAME      ".sgx_hash"
 
-#define SGX_HASH_SEC_SIZE (1<<12) // hash for 4KB memory
+#define SGX_HASH_SEC_SIZE (1<<20) // hash for 32KB memory
 #define SGX_HASH_PAGE_SHIFT_MIN 12
 #define SGX_HASH_PAGE_SHIFT_MAX 31
 #define SGX_HASH_PAGE_SHIFT_DEFAULT SGX_HASH_PAGE_SHIFT_MIN

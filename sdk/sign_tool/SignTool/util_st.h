@@ -186,8 +186,7 @@ typedef enum _command_mode_t
     GENDATA,
     CATSIG,
     DUMP,
-    GENHASH,
-    SIGNHASH
+    GENHASH
 } command_mode_t;
 
 

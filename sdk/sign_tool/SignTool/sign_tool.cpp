@@ -254,7 +254,6 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
 
 static bool hash_muse_sections(const char *dllpath, const char* output_file, uint32_t page_shift)
 {
-    UNUSED(output_file);
     assert(dllpath);
     if (page_shift < MIN_GENHASH_PAGE_SHIFT || page_shift > MAX_GENHASH_PAGE_SHIFT)
     {
@@ -437,40 +436,40 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
         return false;
     }
 
-    // const uint64_t hash_rva = (uint64_t)hash_section->get_rva();
-    // if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
-    //                        reinterpret_cast<uint8_t*>(&hash_header), sizeof(hash_header), (long)hash_rva) == false) {
-    //     close_handle(fh);
-    //     return false;
-    // }
-    // if (!hashed_pages.empty()) {
-    //     if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
-    //                            reinterpret_cast<uint8_t*>(hashed_pages.data()),
-    //                            (size_t)entries_bytes,
-    //                            (long)(hash_rva + sizeof(sgx_hash_section_t))) == false) {
-    //         close_handle(fh);
-    //         return false;
-    //     }
-    // }
-    // if (!all_segs.empty()) {
-    //     if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
-    //                            reinterpret_cast<uint8_t*>(all_segs.data()),
-    //                            (size_t)segs_bytes,
-    //                            (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes)) == false) {
-    //         close_handle(fh);
-    //         return false;
-    //     }
-    // }
-    // if (!page_bitmap.empty()) {
-    //     if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, page_bitmap.data(),
-    //                            page_bitmap.size(),
-    //                            (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes + segs_bytes)) == false) {
-    //         close_handle(fh);
-    //         return false;
-    //     }
-    // }
+    const uint64_t hash_rva = (uint64_t)hash_section->get_rva();
+    if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
+                           reinterpret_cast<uint8_t*>(&hash_header), sizeof(hash_header), (long)hash_rva) == false) {
+        close_handle(fh);
+        return false;
+    }
+    if (!hashed_pages.empty()) {
+        if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
+                               reinterpret_cast<uint8_t*>(hashed_pages.data()),
+                               (size_t)entries_bytes,
+                               (long)(hash_rva + sizeof(sgx_hash_section_t))) == false) {
+            close_handle(fh);
+            return false;
+        }
+    }
+    if (!all_segs.empty()) {
+        if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
+                               reinterpret_cast<uint8_t*>(all_segs.data()),
+                               (size_t)segs_bytes,
+                               (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes)) == false) {
+            close_handle(fh);
+            return false;
+        }
+    }
+    if (!page_bitmap.empty()) {
+        if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, page_bitmap.data(),
+                               page_bitmap.size(),
+                               (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes + segs_bytes)) == false) {
+            close_handle(fh);
+            return false;
+        }
+    }
     // // test file is written
-    // test_data_written_to_file(output_file, hash_rva);
+    test_data_written_to_file(output_file, hash_rva);
     close_handle(fh);
     return true;
 }
