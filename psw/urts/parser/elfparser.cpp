@@ -933,9 +933,10 @@ bool ElfParser::is_in_core_interval(uint64_t page_start) const
         return false;
     };
 
-    if (check_section(m_core_section)) return true;
-    if (check_section(m_hash_section)) return true;
-
+    if (check_section(m_hash_section)) {
+        SE_TRACE(SE_TRACE_DEBUG, "add enclave page %x in hash section", page_start);
+        return true;
+    }
     return false;
 }
 

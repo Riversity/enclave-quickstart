@@ -59,11 +59,9 @@ rebuild_urts_linux() {
 
 rebuild_parser_and_signtool() {
     in_dir "$SGX_REPO" bash -lc '
-        make -C psw/urts/parser clean &&
-        make -C psw/urts/parser SIGN_TOOL=1 DEBUG=1 &&
         make -C sdk/sign_tool/SignTool clean &&
         make -C sdk/sign_tool/SignTool DEBUG=1 &&
-        cp build/linux/sgx_sign sgxsdk/bin/x64/sgx_sign
+        cp build/linux/sgx_sign "'"$SGX_SDK"'/bin/x64/sgx_sign"
     '
 }
 

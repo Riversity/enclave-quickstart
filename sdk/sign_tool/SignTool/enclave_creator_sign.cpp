@@ -243,11 +243,17 @@ int EnclaveCreatorST::init_enclave(sgx_enclave_id_t enclave_id, enclave_css_t *e
         se_trace(SE_TRACE_DEBUG, "ERROR - EVP_digestFinal_ex: %s.\n", ERR_error_string(ERR_get_error(), NULL));
         return SGX_ERROR_UNEXPECTED;
     }
-
-    for (int i = 0; i< SGX_HASH_SIZE; i++)
+    
+    se_trace(SE_TRACE_DEBUG, "m_enclave_hash: ");
+    for (int i = 0; i< SGX_HASH_SIZE; i+=4)
     {
         m_enclave_hash[i] = temp_hash[i];
+        m_enclave_hash[i+1] = temp_hash[i+1];
+        m_enclave_hash[i+2] = temp_hash[i+2];
+        m_enclave_hash[i+3] = temp_hash[i+3];
+        se_trace(SE_TRACE_DEBUG, "m_enclave_hash[%d,%d,%d,%d] = %02x%02x%02x%02x.\n", i, i+1, i+2, i+3, m_enclave_hash[i], m_enclave_hash[i+1], m_enclave_hash[i+2], m_enclave_hash[i+3]);
     }
+    
     m_hash_valid_flag = true;
     return SGX_SUCCESS;
 }
