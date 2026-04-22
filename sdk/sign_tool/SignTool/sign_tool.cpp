@@ -305,7 +305,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
               });
 
     // get hash_section
-    const Section* hash_section = parser->get_core_section_by_name("HASH");
+    const Section* hash_section = parser->get_hash_section();
 
     if(hash_section == NULL) {
         se_trace(SE_TRACE_ERROR, "No .sgx_hash section found\n");
