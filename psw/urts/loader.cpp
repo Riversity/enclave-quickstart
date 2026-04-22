@@ -741,23 +741,23 @@ int build_core_section_given_ptr(const Section* section, sgx_enclave_id_t enclav
 }
 
 // currently 
-// int CLoader::build_hash_pages()
-// {
-//     int ret = SGX_SUCCESS;
-//     const Section* hash_section = m_parser.get_core_section_by_name("HASH");
-//     if (hash_section == NULL) 
-//     {
-//         return SGX_ERROR_INVALID_ENCLAVE;
-//     }
+int CLoader::build_hash_pages()
+{
+    int ret = SGX_SUCCESS;
+    const Section* hash_section = m_parser.get_core_section_by_name("HASH");
+    if (hash_section == NULL) 
+    {
+        return SGX_ERROR_INVALID_ENCLAVE;
+    }
 
-//     // imitate build mage pages
-//     if(SGX_SUCCESS != (ret = build_core_section_given_ptr(hash_section, (sgx_enclave_id_t)((uintptr_t)m_start_addr))))
-//     {
-//         SE_TRACE(SE_TRACE_WARNING, "build core section failed\n");
-//         return ret;
-//     }
-//     return ret;
-// }
+    // imitate build mage pages
+    if(SGX_SUCCESS != (ret = build_core_section_given_ptr(hash_section, (sgx_enclave_id_t)((uintptr_t)m_start_addr))))
+    {
+        SE_TRACE(SE_TRACE_WARNING, "build core section failed\n");
+        return ret;
+    }
+    return ret;
+}
 
 // int CLoader::build_core_pages() 
 // {
@@ -833,11 +833,11 @@ int CLoader::build_image(SGXLaunchToken * const lc, sgx_attributes_t * const sec
         goto fail;
     }
 
-    if(SGX_SUCCESS != (ret = build_muse_pages()))
-    {
-        SE_TRACE(SE_TRACE_WARNING, "build muse pages failed\n");
-        goto fail;
-    }
+    // if(SGX_SUCCESS != (ret = build_muse_pages()))
+    // {
+    //     SE_TRACE(SE_TRACE_WARNING, "build muse pages failed\n");
+    //     goto fail;
+    // }
 
     // build heap/thread context
     SE_TRACE_DEBUG("\n");

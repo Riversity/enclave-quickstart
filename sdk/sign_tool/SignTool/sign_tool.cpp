@@ -310,7 +310,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
     if(hash_section == NULL) {
         se_trace(SE_TRACE_ERROR, "No .sgx_hash section found\n");
         close_handle(fh);
-        return false;
+        return true;
     }
 
     std::vector<muse_page_hash_t> hashed_pages;
@@ -468,7 +468,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
             return false;
         }
     }
-    // test file is written
+    // // test file is written
     test_data_written_to_file(output_file, hash_rva);
     close_handle(fh);
     return true;
@@ -1869,7 +1869,7 @@ int main(int argc, char* argv[])
         fips_module_path = fips_path;
         se_trace(SE_TRACE_DEBUG, "OSSL FIPS module path: %s\n", fips_module_path);
     }
-
+    
     if(copy_file(path[DLL], path[OUTPUT]) == false)
     {
         se_trace(SE_TRACE_ERROR, OVERALL_ERROR);

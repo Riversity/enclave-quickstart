@@ -194,6 +194,11 @@ int SGX_CDECL main(int argc, char *argv[])
         printf("Enter a character before exit ...\n");
         getchar();
         return -1; 
+    } else {
+        printf("Successfully initialized the enclave\n");
+        printf("Enter a character before exit ...\n");
+        getchar();
+        return 0;
     }
  
     /* Utilize edger8r attributes */

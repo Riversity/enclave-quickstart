@@ -1196,6 +1196,7 @@ extern "C" bool COMM_API enclave_initialize(
         initp.sigstruct = POINTER_TO_U64(enclave_init_sgx->sigstruct);
 
         ret = ioctl(hfile, SGX_IOC_ENCLAVE_INIT_IN_KERNEL, &initp);
+
     }
 
     if (ret) {
@@ -1203,6 +1204,8 @@ extern "C" bool COMM_API enclave_initialize(
         if (enclave_error != NULL)
             *enclave_error = error_driver2api(ret, errno);
         return false;
+    } else {
+        SE_TRACE(SE_TRACE_DEBUG, "SGX_IOC_ENCLAVE_INIT success, ret = %d\n", ret);
     }
 
     {

@@ -42,11 +42,74 @@
 #include "se_detect.h"
 #include <unistd.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include "se_detect.h"
 
 #define EDMM_ENABLE_BIT 0x1ULL
 #define ARCH_REQ_XCOMP_PERM 0x1023
 extern "C" int arch_prctl(int code, unsigned long addr);
+
+static void dump_enclave_proc_maps(CEnclave *enclave)
+{
+    if (enclave == NULL)
+    {
+        return;
+    }
+
+    const unsigned long long enclave_base =
+        (unsigned long long)(uintptr_t)enclave->get_start_address();
+    const unsigned long long enclave_size =
+        (unsigned long long)enclave->get_size();
+    const unsigned long long enclave_end = enclave_base + enclave_size;
+
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (maps == NULL)
+    {
+        SE_TRACE(SE_TRACE_WARNING, "failed to open /proc/self/maps for enclave layout dump\n");
+        return;
+    }
+
+    SE_TRACE(SE_TRACE_WARNING,
+             "enclave proc maps: enclave_id=0x%llX, base=0x%016llX, end=0x%016llX, size=0x%016llX\n",
+             (unsigned long long)enclave->get_enclave_id(),
+             enclave_base,
+             enclave_end,
+             enclave_size);
+
+    char line[1024] = {0};
+    unsigned int match_count = 0;
+    while (fgets(line, (int)sizeof(line), maps) != NULL)
+    {
+        unsigned long long start = 0;
+        unsigned long long end = 0;
+        if (sscanf(line, "%llx-%llx", &start, &end) != 2)
+        {
+            continue;
+        }
+
+        if (end <= enclave_base || start >= enclave_end)
+        {
+            continue;
+        }
+
+        ++match_count;
+        SE_TRACE(SE_TRACE_WARNING,
+                 "\t[%02u] 0x%016llX-0x%016llX (+0x%016llX) %s",
+                 match_count,
+                 start,
+                 end,
+                 start - enclave_base,
+                 line);
+    }
+
+    if (match_count == 0)
+    {
+        SE_TRACE(SE_TRACE_WARNING, "\tno /proc/self/maps range overlaps current enclave\n");
+    }
+
+    fclose(maps);
+}
+
 
 bool EnclaveCreatorHW::use_se_hw() const
 {
@@ -90,14 +153,19 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
     info.enclave_ptr = enclave_ptr;
     info.enclave_ptr_size = ENCLAVE_INIT_PTR_BUF_SIZE;
 
+    dump_enclave_proc_maps(enclave);
+
+
     int status = enclave->ecall(ECMD_INIT_ENCLAVE, NULL, reinterpret_cast<void *>(&info));
     //free the tcs used by initialization;
+    
     enclave->get_thread_pool()->reset();
 
     //Enclave initialization may fail caused by power transition.
     //The upper layer code will re-create enclave based on SGX_ERROR_ENCLAVE_LOST.
     if(SGX_SUCCESS == status || SGX_ERROR_ENCLAVE_LOST == status)
     {
+        SE_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave, status: 0x%x\n", status);
         return status;
     }
     else

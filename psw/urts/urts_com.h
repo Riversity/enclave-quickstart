@@ -462,6 +462,8 @@ static int __create_enclave(BinParser &parser,
     //generate load debug event after EINIT
     generate_enclave_debug_event(URTS_EXCEPTION_POSTINITENCLAVE, debug_info);
 
+    SE_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave\n");
+
     //call trts to do some initialization
     if(SGX_SUCCESS != (ret = get_enclave_creator()->initialize(loader.get_enclave_id())))
     {

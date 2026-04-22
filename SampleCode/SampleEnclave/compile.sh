@@ -59,11 +59,9 @@ rebuild_urts_linux() {
 
 rebuild_parser_and_signtool() {
     in_dir "$SGX_REPO" bash -lc '
-        make -C psw/urts/parser clean &&
-        make -C psw/urts/parser SIGN_TOOL=1 DEBUG=1 &&
         make -C sdk/sign_tool/SignTool clean &&
         make -C sdk/sign_tool/SignTool DEBUG=1 &&
-        cp build/linux/sgx_sign sgxsdk/bin/x64/sgx_sign
+        cp build/linux/sgx_sign "'"$SGX_SDK"'/bin/x64/sgx_sign"
     '
 }
 
@@ -109,6 +107,19 @@ rebuild_trts() {
     )
 }
 
+# Rebuild libsgx_enclave_common (psw/enclave_common) and install the static and shared libraries into the tree SDK.
+# Shared objects go to sdk_libs so a sourced environment (sdk_libs first in LD_LIBRARY_PATH) picks them over /lib.
+rebuild_enclave_common() {
+    step "rebuild psw/enclave_common and copy libsgx_enclave_common.{a,so*} to sgxsdk"
+    (
+        cd "$SGX_REPO"
+        run make -C psw/enclave_common clean
+        run make -C psw/enclave_common DEBUG=1
+        run cp build/linux/libsgx_enclave_common.a "$SGX_SDK/sdk_libs/libsgx_enclave_common.a"
+        run cp -a build/linux/libsgx_enclave_common.so* "$SGX_SDK/sdk_libs/"
+    )
+}
+
 disable_aslr() {
     run bash -lc 'echo 0 | sudo tee /proc/sys/kernel/randomize_va_space'
 }
@@ -140,6 +151,7 @@ Targets:
   sync_submodules         git submodule sync/update
   sign_sample_enclave     Sign SampleEnclave/enclave.so
   rebuild_urts_linux      Rebuild psw/urts/linux and copy libsgx_urts.so
+  rebuild_enclave_common  Rebuild psw/enclave_common and copy lib to sgxsdk (sdk_libs: .a + .so*)
   rebuild_parser_signtool Rebuild psw/urts/parser and sdk/sign_tool/SignTool
   rerun_sample_app        Rebuild SampleEnclave app and run (logs: make_process.log/app.log)
   check_urts_link         Collect LD_DEBUG and ldd outputs
@@ -161,6 +173,7 @@ case "$target" in
     sync_submodules) sync_submodules ;;
     sign_sample_enclave) sign_sample_enclave ;;
     rebuild_urts_linux) rebuild_urts_linux ;;
+    rebuild_enclave_common) rebuild_enclave_common ;;
     rebuild_parser_signtool) rebuild_parser_and_signtool ;;
     rerun_sample_app) rerun_sample_app ;;
     rerun_sample_app_notify) rerun_sample_app_notify;;

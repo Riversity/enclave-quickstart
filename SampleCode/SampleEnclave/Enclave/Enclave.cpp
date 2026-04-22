@@ -37,7 +37,6 @@
 #include <sgx_sections.h>
 
 
-
 /* 
  * printf: 
  *   Invokes OCALL to display the enclave buffer to the terminal.
