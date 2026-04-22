@@ -986,12 +986,12 @@ bool ElfParser::is_in_muse_interval(uint64_t page_start) const
         uint64_t sec_start = r.first;
         uint64_t sec_end = r.second;
         if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
-            SE_TRACE(SE_TRACE_DEBUG, "muse whitelist hit: page %x in cached core interval [0x%lx, 0x%lx)",
+            SE_TRACE(SE_TRACE_DEBUG, "muse whitelist hit: page %x in cached muse interval [0x%lx, 0x%lx)",
                      page_start, sec_start, sec_end);
             return true;
         }
     }
-    SE_TRACE(SE_TRACE_DEBUG, "muse whitelist miss: page %x not in any cached core interval\n",
+    SE_TRACE(SE_TRACE_DEBUG, "muse whitelist miss: page %x not in any cached muse interval\n",
              page_start);
     return false;
 }
