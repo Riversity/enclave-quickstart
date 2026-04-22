@@ -437,6 +437,8 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
                 trust_thread, trust_thread->get_tcs());
             if(status == (int)SE_ERROR_READ_LOCK_FAIL)
             {
+                SE_TRACE(SE_TRACE_WARNING,
+                         "ECMD_INIT_ENCLAVE debug: signal path observed SE_ERROR_READ_LOCK_FAIL during OCall return, propagating ENCLAVE_LOST\n");
                 run->user_data = SE_ERROR_READ_LOCK_FAIL;
                 return 0;
             }
@@ -453,6 +455,8 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
     else if(run->function == SE_EENTER)
     {
         //enclave may lose EPC context due to power events
+        SE_TRACE(SE_TRACE_WARNING,
+                 "ECMD_INIT_ENCLAVE debug: vdso/signal path converted SE_EENTER handling into SGX_ERROR_ENCLAVE_LOST\n");
         run->user_data = SGX_ERROR_ENCLAVE_LOST;
         return 0;
     }

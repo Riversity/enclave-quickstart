@@ -94,7 +94,7 @@ public:
     // [cjh] Get the core or hash section
     // virtual const Section * get_core_section_by_name(const char* name) const = 0;
     virtual const Section * get_hash_section() const = 0;
-    virtual bool is_in_core_interval(uint64_t page_start) const = 0;
+    virtual bool is_in_muse_interval(uint64_t page_start) const = 0;
     virtual const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const = 0;
 
     // Get the TLS section

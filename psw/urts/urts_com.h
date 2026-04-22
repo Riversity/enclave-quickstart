@@ -334,10 +334,7 @@ static int __create_enclave(BinParser &parser,
 
     CEnclave* enclave = new CEnclave();
 
-    // save the map handle
-    if(mh != NULL){
-        enclave->set_map_handle(mh);
-    } else {
+    if(mh == NULL) {
         // [cjh] all content in base_addr, parser
         // TODO: preserve the content in memory for later use.
         SE_TRACE(SE_TRACE_ERROR, "Create Enclave from Buffer is currently not supported.\n");
@@ -472,7 +469,7 @@ static int __create_enclave(BinParser &parser,
     //generate load debug event after EINIT
     generate_enclave_debug_event(URTS_EXCEPTION_POSTINITENCLAVE, debug_info);
 
-    SE_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave\n");
+    
 
     //call trts to do some initialization
     if(SGX_SUCCESS != (ret = get_enclave_creator()->initialize(loader.get_enclave_id())))
@@ -482,6 +479,7 @@ static int __create_enclave(BinParser &parser,
         CEnclavePool::instance()->remove_enclave(loader.get_enclave_id(), status);
         goto fail;
     }
+    SE_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave\n");
 
     if(SGX_SUCCESS != (ret = loader.set_memory_protection()))
     {
@@ -527,6 +525,8 @@ static int __create_enclave(BinParser &parser,
     }
 
     *enclave_id = loader.get_enclave_id();
+    // Transfer ownership only after enclave creation succeeds so retries can reuse mh safely.
+    // enclave->set_map_handle(mh);
 
     return SGX_SUCCESS;
 
@@ -541,6 +541,7 @@ sgx_status_t _create_enclave_from_buffer_ex(const bool debug, uint8_t *base_addr
                                             le_prd_css_file_t *prd_css_file, sgx_enclave_id_t *enclave_id, sgx_misc_attribute_t *misc_attr,
                                             const uint32_t ex_features, const void* ex_features_p[32], map_handle_t* mh)
 {
+    int cnt1 = 0;
     unsigned int ret = SGX_SUCCESS;
     sgx_misc_attribute_t sgx_misc_attr;
     metadata_t *metadata = NULL;
@@ -662,11 +663,15 @@ sgx_status_t _create_enclave_from_buffer_ex(const bool debug, uint8_t *base_addr
 
 
     //Need to set the whole misc_attr instead of just secs_attr.
+    
     do {
         ret = __create_enclave(parser, base_addr, metadata, file, debug, lc, prd_css_file, enclave_id, misc_attr, ex_features, ex_features_p, mh);
         //SGX_ERROR_ENCLAVE_LOST caused by initializing enclave while power transition occurs
-    } while(SGX_ERROR_ENCLAVE_LOST == ret);
-
+    } while(SGX_ERROR_ENCLAVE_LOST == ret && ++cnt1 < 2);
+    if(ret == SGX_ERROR_ENCLAVE_LOST) {
+        ret = SGX_ERROR_ENCLAVE_LOST;
+        goto clean_return;
+    }
     if(SE_ERROR_INVALID_LAUNCH_TOKEN == ret)
         ret = SGX_ERROR_INVALID_LAUNCH_TOKEN;
         
@@ -712,9 +717,9 @@ sgx_status_t _create_enclave_ex(const bool debug, se_file_handle_t pfile, se_fil
 
     ret = _create_enclave_from_buffer_ex(debug, mh->base_addr, (uint64_t)(file_size), file, prd_css_file,
                                          enclave_id, misc_attr, ex_features, ex_features_p, mh);
+
     
-    /*The map handle will be saved in enclave object and unmapped when destroying the enclave, so we don't unmap it here.*/
-    // unmap_file(mh); 
+    unmap_file(mh);
     return (sgx_status_t)ret;
 }
 

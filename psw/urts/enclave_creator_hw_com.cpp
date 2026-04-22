@@ -157,6 +157,17 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
 
 
     int status = enclave->ecall(ECMD_INIT_ENCLAVE, NULL, reinterpret_cast<void *>(&info));
+    if (status == SGX_ERROR_ENCLAVE_LOST)
+    {
+        SE_TRACE(SE_TRACE_WARNING,
+                 "ECMD_INIT_ENCLAVE debug: enclave->ecall returned SGX_ERROR_ENCLAVE_LOST\n");
+    }
+    else if (status != SGX_SUCCESS)
+    {
+        SE_TRACE(SE_TRACE_WARNING,
+                 "ECMD_INIT_ENCLAVE debug: enclave->ecall returned non-success status=0x%x\n",
+                 status);
+    }
     //free the tcs used by initialization;
     
     enclave->get_thread_pool()->reset();

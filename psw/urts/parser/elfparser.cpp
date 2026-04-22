@@ -44,12 +44,47 @@ namespace {
 
 const ElfW(Shdr)* get_section_by_name(const ElfW(Ehdr) *elf_hdr, const char *name);
 
-const std::vector<std::string>& get_core_interval_section_whitelist()
+const std::vector<std::string>& get_muse_interval_section_whitelist()
 {
     static const std::vector<std::string> kCoreIntervalSections = {
-        ".sgx_core",
-        ".sgx_hash",
-        ".note.sgxmeta",
+        // ".interp",
+        // ".note.gnu.build-id",
+        // ".gnu.hash",
+        // ".dynsym",
+        // ".dynstr",
+        // ".gnu.version",
+        // ".gnu.version_d",
+        // ".rela.dyn",
+        // ".plt",
+        // ".plt.got",
+        ".sgx_muse",
+        // ".sgx_core",
+        // ".rodata",
+        // ".niprod",
+        // ".eh_frame_hdr",
+        // ".eh_frame",
+        // ".gcc_except_table",
+        // ".init_array",
+        // ".fini_array",
+        // ".data.rel.ro",
+        // ".dynamic",
+        // ".got",
+        // ".data",
+        // ".nipd",
+        // ".bss",
+        // ".sgx_hash",
+        // ".note.sgxmeta",
+        ".comment",
+        ".debug_aranges",
+        ".debug_info",
+        ".debug_abbrev",
+        ".debug_line",
+        ".debug_str",
+        ".debug_line_str",
+        ".debug_rnglists",
+        // ".symtab",
+        // ".strtab",
+        // ".shstrtab",
     };
     return kCoreIntervalSections;
 }
@@ -59,7 +94,7 @@ void build_core_interval_ranges(const ElfW(Ehdr) *elf_hdr,
 {
     ranges.clear();
 
-    for (const auto& section_name : get_core_interval_section_whitelist()) {
+    for (const auto& section_name : get_muse_interval_section_whitelist()) {
         const ElfW(Shdr) *shdr = get_section_by_name(elf_hdr, section_name.c_str());
         if (shdr == NULL) {
             continue;
@@ -941,29 +976,23 @@ void ElfParser::build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>
     }
 }
 
-bool ElfParser::is_in_core_interval(uint64_t page_start) const
+bool ElfParser::is_in_muse_interval(uint64_t page_start) const
 {
     uint64_t page_size = SE_PAGE_SIZE;
     uint64_t page_end = page_start + page_size;
-
-    // Check m_valid_ranges (File Offsets)
-    for (const auto& r : m_valid_ranges) {
-        if (std::max(r.first, page_start) < std::min(r.second, page_end)) {
-            return true;
-        }
-    }
-
-    // Check cached whitelist section RVA ranges.
+    
+    // White-list policy: only pages that overlap a cached interval are treated as MUSE pages.
     for (const auto& r : m_core_interval_ranges) {
         uint64_t sec_start = r.first;
         uint64_t sec_end = r.second;
         if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
-            SE_TRACE(SE_TRACE_DEBUG, "add enclave page %x in cached core interval [0x%lx, 0x%lx)",
+            SE_TRACE(SE_TRACE_DEBUG, "muse whitelist hit: page %x in cached core interval [0x%lx, 0x%lx)",
                      page_start, sec_start, sec_end);
             return true;
         }
     }
-
+    SE_TRACE(SE_TRACE_DEBUG, "muse whitelist miss: page %x not in any cached core interval\n",
+             page_start);
     return false;
 }
 

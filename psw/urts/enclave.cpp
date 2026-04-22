@@ -305,6 +305,9 @@ sgx_status_t CEnclave::error_trts2urts(unsigned int trts_error)
 {
     if(trts_error == (unsigned int)SE_ERROR_READ_LOCK_FAIL)
     {
+        SE_TRACE(SE_TRACE_WARNING,
+                 "ECMD_INIT_ENCLAVE debug: mapping SE_ERROR_READ_LOCK_FAIL (0x%x) to SGX_ERROR_ENCLAVE_LOST\n",
+                 trts_error);
         return SGX_ERROR_ENCLAVE_LOST;
     }
 
@@ -325,6 +328,11 @@ sgx_status_t CEnclave::ecall(const int proc, const void *ocall_table, void *ms, 
         //Maybe the enclave has been destroyed after acquire/release m_rwlock. See CEnclave::destroy()
         if(m_destroyed)
         {
+            if (proc == ECMD_INIT_ENCLAVE)
+            {
+                SE_TRACE(SE_TRACE_WARNING,
+                         "ECMD_INIT_ENCLAVE debug: returning SGX_ERROR_ENCLAVE_LOST because enclave is already destroyed\n");
+            }
             se_rdunlock(&m_rwlock);
             return SGX_ERROR_ENCLAVE_LOST;
         }
@@ -412,6 +420,12 @@ sgx_status_t CEnclave::ecall(const int proc, const void *ocall_table, void *ms, 
             }
 
             ret = do_ecall(proc, m_ocall_table, ms, trust_thread);
+            if (proc == ECMD_INIT_ENCLAVE && ret != SGX_SUCCESS)
+            {
+                SE_TRACE(SE_TRACE_WARNING,
+                         "ECMD_INIT_ENCLAVE debug: do_ecall returned raw status=0x%x\n",
+                         ret);
+            }
             if(SGX_PTHREAD_EXIT == ret)
                 //If the ECALL exists by pthread_exit(), then reset the tcs's reference to "0" directly.
                 trust_thread->reset_ref();
@@ -428,6 +442,11 @@ sgx_status_t CEnclave::ecall(const int proc, const void *ocall_table, void *ms, 
     }
     else
     {
+        if (proc == ECMD_INIT_ENCLAVE)
+        {
+            SE_TRACE(SE_TRACE_WARNING,
+                     "ECMD_INIT_ENCLAVE debug: returning SGX_ERROR_ENCLAVE_LOST because se_try_rdlock failed\n");
+        }
         return SGX_ERROR_ENCLAVE_LOST;
     }
 }

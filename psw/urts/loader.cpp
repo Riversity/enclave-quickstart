@@ -390,7 +390,7 @@ int CLoader::build_muse_pages()
                 continue;
             }
 
-            if (m_parser.is_in_core_interval(rva))
+            if (!m_parser.is_in_muse_interval(rva))
             {
                 continue;
             }
@@ -427,8 +427,8 @@ int CLoader::build_pages(const uint64_t start_rva, const uint64_t size, const vo
     {
         //call driver to add page;
         
-        // only not skip core_interval
-        if (m_parser.is_in_core_interval(rva)) 
+        // White-list policy: pages in the interval are MUSE pages and should not be added normally.
+        if (!m_parser.is_in_muse_interval(rva)) 
         {   
             if(SGX_SUCCESS != (ret = get_enclave_creator()->add_enclave_page(ENCLAVE_ID_IOCTL, GET_PTR(void, source, 0), rva, sinfo, attr)))
             {

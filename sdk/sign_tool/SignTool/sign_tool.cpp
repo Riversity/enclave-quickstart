@@ -342,7 +342,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
             max_hashed_page_start = page_start;
             any_hashed = true;
 
-            if (parser->is_in_core_interval(page_start)) {
+            if (parser->is_in_muse_interval(page_start)) {
                 continue;
             }
 
