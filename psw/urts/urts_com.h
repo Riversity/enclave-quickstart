@@ -305,6 +305,16 @@ static int __create_enclave(BinParser &parser,
     sgx_config_svn_t config_svn = 0;
     sgx_kss_config_t *kss_config = NULL;
     sgx_uswitchless_config_t* us_config = NULL;
+
+    SE_TRACE(SE_TRACE_WARNING,
+             "__create_enclave: base_addr=%p metadata=%p metadata_delta=0x%llx mh=%p mh_base=%p mh_len=0x%llx\n",
+             base_addr,
+             metadata,
+             (unsigned long long)((metadata != NULL && base_addr != NULL) ?
+                 ((uintptr_t)metadata - (uintptr_t)base_addr) : 0ULL),
+             mh,
+             (mh != NULL) ? mh->base_addr : NULL,
+             (unsigned long long)((mh != NULL) ? mh->length : 0ULL));
     
     CLoader loader(base_addr, parser);
 
@@ -546,6 +556,15 @@ sgx_status_t _create_enclave_from_buffer_ex(const bool debug, uint8_t *base_addr
 
     if(NULL == base_addr || NULL == enclave_id)
         return SGX_ERROR_INVALID_PARAMETER;
+
+    SE_TRACE(SE_TRACE_WARNING,
+             "_create_enclave_from_buffer_ex: base_addr=%p file_size=0x%llx mh=%p mh_base=%p mh_len=0x%llx enclave_id_ptr=%p\n",
+             base_addr,
+             (unsigned long long)file_size,
+             mh,
+             (mh != NULL) ? mh->base_addr : NULL,
+             (unsigned long long)((mh != NULL) ? mh->length : 0ULL),
+             enclave_id);
 #ifndef SE_SIM
     ret = validate_platform();
     if(ret != SGX_SUCCESS)
@@ -590,6 +609,14 @@ sgx_status_t _create_enclave_from_buffer_ex(const bool debug, uint8_t *base_addr
     {
         goto clean_return;
     }
+
+    SE_TRACE(SE_TRACE_WARNING,
+             "_create_enclave_from_buffer_ex: metadata=%p metadata_delta=0x%llx secs_flags=0x%llx misc_select=0x%x\n",
+             metadata,
+             (unsigned long long)((metadata != NULL && base_addr != NULL) ?
+                 ((uintptr_t)metadata - (uintptr_t)base_addr) : 0ULL),
+             (unsigned long long)sgx_misc_attr.secs_attr.flags,
+             sgx_misc_attr.misc_select);
 
     // Check KSS
     if (!(sgx_misc_attr.secs_attr.flags & SGX_FLAGS_KSS))
@@ -676,9 +703,16 @@ sgx_status_t _create_enclave_ex(const bool debug, se_file_handle_t pfile, se_fil
     if (!mh)
         return SGX_ERROR_OUT_OF_MEMORY;
 
+    SE_TRACE(SE_TRACE_WARNING,
+             "_create_enclave_ex: pfile=%d mh=%p mh_base=%p mh_len=0x%llx\n",
+             pfile,
+             mh,
+             (mh != NULL) ? mh->base_addr : NULL,
+             (unsigned long long)((mh != NULL) ? mh->length : 0ULL));
+
     ret = _create_enclave_from_buffer_ex(debug, mh->base_addr, (uint64_t)(file_size), file, prd_css_file,
                                          enclave_id, misc_attr, ex_features, ex_features_p, mh);
-
+    
     /*The map handle will be saved in enclave object and unmapped when destroying the enclave, so we don't unmap it here.*/
     // unmap_file(mh); 
     return (sgx_status_t)ret;

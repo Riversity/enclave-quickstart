@@ -42,6 +42,37 @@
 
 namespace {
 
+const ElfW(Shdr)* get_section_by_name(const ElfW(Ehdr) *elf_hdr, const char *name);
+
+const std::vector<std::string>& get_core_interval_section_whitelist()
+{
+    static const std::vector<std::string> kCoreIntervalSections = {
+        ".sgx_core",
+        ".sgx_hash",
+        ".note.sgxmeta",
+    };
+    return kCoreIntervalSections;
+}
+
+void build_core_interval_ranges(const ElfW(Ehdr) *elf_hdr,
+                                std::vector<std::pair<uint64_t, uint64_t>>& ranges)
+{
+    ranges.clear();
+
+    for (const auto& section_name : get_core_interval_section_whitelist()) {
+        const ElfW(Shdr) *shdr = get_section_by_name(elf_hdr, section_name.c_str());
+        if (shdr == NULL) {
+            continue;
+        }
+
+        uint64_t sec_start = shdr->sh_offset;
+        uint64_t sec_end = sec_start + shdr->sh_size;
+        ranges.push_back(std::make_pair(sec_start, sec_end));
+        se_trace(SE_TRACE_DEBUG, "core interval %s cached: rva=[0x%lx, 0x%lx)\n",
+                 section_name.c_str(), sec_start, sec_end);
+    }
+}
+
 /** the callback function to filter a section.
  *
  * @shstrtab:  the section header string table
@@ -706,6 +737,7 @@ sgx_status_t ElfParser::run_parser()
     if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size))
     {
         build_validate_ranges(m_valid_ranges);
+        build_core_interval_ranges(elf_hdr, m_core_interval_ranges);
         return SGX_SUCCESS;
     }
     else {
@@ -920,23 +952,17 @@ bool ElfParser::is_in_core_interval(uint64_t page_start) const
         }
     }
 
-    // Check Core/Hash Sections
-    auto check_section = [&](const Section* sec) {
-        if (!sec) return false;
-        // Calculate file offset
-        uint64_t sec_start = (uint64_t)(sec->raw_data() - m_start_addr);
-        uint64_t sec_end = sec_start + sec->raw_data_size();
-
+    // Check cached whitelist section RVA ranges.
+    for (const auto& r : m_core_interval_ranges) {
+        uint64_t sec_start = r.first;
+        uint64_t sec_end = r.second;
         if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
+            SE_TRACE(SE_TRACE_DEBUG, "add enclave page %x in cached core interval [0x%lx, 0x%lx)",
+                     page_start, sec_start, sec_end);
             return true;
         }
-        return false;
-    };
-
-    if (check_section(m_hash_section)) {
-        SE_TRACE(SE_TRACE_DEBUG, "add enclave page %x in hash section", page_start);
-        return true;
     }
+
     return false;
 }
 

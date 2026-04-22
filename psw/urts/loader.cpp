@@ -997,6 +997,14 @@ int CLoader::validate_metadata()
         return SGX_ERROR_INVALID_METADATA;
     uint64_t urts_version = META_DATA_MAKE_VERSION(MAJOR_VERSION,MINOR_VERSION);
 
+    SE_TRACE(SE_TRACE_WARNING,
+             "validate_metadata: this=%p mapped_file_base=%p metadata=%p metadata_delta=0x%llx\n",
+             this,
+             m_mapped_file_base,
+             m_metadata,
+             (unsigned long long)((m_metadata != NULL && m_mapped_file_base != NULL) ?
+                 ((uintptr_t)m_metadata - (uintptr_t)m_mapped_file_base) : 0ULL));
+
     //if the version of metadata does NOT match the version of metadata in urts, we should NOT launch enclave.
     if(MAJOR_VERSION_OF_METADATA(urts_version)%SGX_MAJOR_VERSION_GAP < MAJOR_VERSION_OF_METADATA(m_metadata->version)%SGX_MAJOR_VERSION_GAP)
     {
@@ -1063,6 +1071,16 @@ int CLoader::load_enclave(SGXLaunchToken *lc, int debug, const metadata_t *metad
     int ret = SGX_SUCCESS;
     sgx_misc_attribute_t sgx_misc_attr;
     memset(&sgx_misc_attr, 0, sizeof(sgx_misc_attribute_t));
+
+    SE_TRACE(SE_TRACE_WARNING,
+             "load_enclave: this=%p mapped_file_base=%p metadata=%p metadata_delta=0x%llx lc=%p debug=%d\n",
+             this,
+             m_mapped_file_base,
+             metadata,
+             (unsigned long long)((metadata != NULL && m_mapped_file_base != NULL) ?
+                 ((uintptr_t)metadata - (uintptr_t)m_mapped_file_base) : 0ULL),
+             lc,
+             debug);
 
     m_metadata = metadata;
     ret = validate_metadata();
