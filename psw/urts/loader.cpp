@@ -744,7 +744,7 @@ int build_core_section_given_ptr(const Section* section, sgx_enclave_id_t enclav
 int CLoader::build_hash_pages()
 {
     int ret = SGX_SUCCESS;
-    const Section* hash_section = m_parser.get_core_section_by_name("HASH");
+    const Section* hash_section = m_parser.get_hash_section();
     if (hash_section == NULL) 
     {
         return SGX_ERROR_INVALID_ENCLAVE;
