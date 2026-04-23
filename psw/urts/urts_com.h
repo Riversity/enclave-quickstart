@@ -332,14 +332,16 @@ static int __create_enclave(BinParser &parser,
         return ret;
     }
 
-    CEnclave* enclave = new CEnclave();
-
     if(mh == NULL) {
         // [cjh] all content in base_addr, parser
         // TODO: preserve the content in memory for later use.
         SE_TRACE(SE_TRACE_ERROR, "Create Enclave from Buffer is currently not supported.\n");
         return SGX_ERROR_UNEXPECTED;
     }
+
+    CEnclave* enclave = new CEnclave();
+    // Make the mapped file visible as soon as the enclave object exists.
+    enclave->set_map_handle(mh);
 
     uint32_t enclave_version = SDK_VERSION_1_5;
     uint64_t urts_version = META_DATA_MAKE_VERSION(MAJOR_VERSION,MINOR_VERSION);
@@ -361,6 +363,7 @@ static int __create_enclave(BinParser &parser,
     if (ret != SGX_SUCCESS)
     {
         loader.destroy_enclave();
+        enclave->set_map_handle(NULL);
         delete enclave; // The `enclave' object owns the `loader' object.
         return ret;
     }
@@ -370,6 +373,7 @@ static int __create_enclave(BinParser &parser,
     if (get_ex_feature_pointer(SGX_CREATE_ENCLAVE_EX_PCL, ex_features, ex_features_p, (void **)&sealed_key) == -1)
     {
         loader.destroy_enclave();
+        enclave->set_map_handle(NULL);
         delete enclave; // The `enclave' object owns the `loader' object.
         return SGX_ERROR_INVALID_PARAMETER;
     }
@@ -395,6 +399,7 @@ static int __create_enclave(BinParser &parser,
     if (FALSE == CEnclavePool::instance()->add_enclave(enclave))
     {
         loader.destroy_enclave();
+        enclave->set_map_handle(NULL);
         delete enclave;
         return SGX_ERROR_UNEXPECTED;
     }
@@ -525,13 +530,12 @@ static int __create_enclave(BinParser &parser,
     }
 
     *enclave_id = loader.get_enclave_id();
-    // Transfer ownership only after enclave creation succeeds so retries can reuse mh safely.
-    // enclave->set_map_handle(mh);
 
     return SGX_SUCCESS;
 
 fail:
     loader.destroy_enclave();
+    enclave->set_map_handle(NULL);
     delete enclave;
     return ret;
 }

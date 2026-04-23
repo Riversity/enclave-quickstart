@@ -74,14 +74,14 @@ const std::vector<std::string>& get_muse_interval_section_whitelist()
         // ".bss",
         // ".sgx_hash",
         // ".note.sgxmeta",
-        ".comment",
-        ".debug_aranges",
-        ".debug_info",
-        ".debug_abbrev",
-        ".debug_line",
-        ".debug_str",
-        ".debug_line_str",
-        ".debug_rnglists",
+        // ".comment",
+        // ".debug_aranges",
+        // ".debug_info",
+        // ".debug_abbrev",
+        // ".debug_line",
+        // ".debug_str",
+        // ".debug_line_str",
+        // ".debug_rnglists",
         // ".symtab",
         // ".strtab",
         // ".shstrtab",
@@ -100,10 +100,10 @@ void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
             continue;
         }
 
-        uint64_t sec_start = shdr->sh_offset;
+        uint64_t sec_start = shdr->sh_addr;
         uint64_t sec_end = sec_start + shdr->sh_size;
         ranges.push_back(std::make_pair(sec_start, sec_end));
-        se_trace(SE_TRACE_DEBUG, "core interval %s cached: rva=[0x%lx, 0x%lx)\n",
+        se_trace(SE_TRACE_DEBUG, "muse interval %s cached: rva=[0x%lx, 0x%lx)\n",
                  section_name.c_str(), sec_start, sec_end);
     }
 }

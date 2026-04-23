@@ -34,7 +34,8 @@
 #include <stdarg.h>
 #include <stdio.h> /* vsnprintf */
 #include <string.h>
-#include <sgx_sections.h>
+#include "sgx_error.h"
+#include "sgx_sections.h"
 
 
 /* 
@@ -43,6 +44,25 @@
  */
 // keep sgx_hash_sec_buf referenced to avoid being optimized out
 volatile const uint8_t* keep = get_hash_sec_ptr();
+
+void ecall_main(void)
+{
+    sgx_status_t st = sgx_register_pf_exception_handler();
+    if(st != SGX_SUCCESS) {
+        abort();
+    } 
+    // {
+    // printf("[enclave] ecall_main: entered\n");
+    // if (st != SGX_SUCCESS)
+    // {
+    //     printf("[enclave] ecall_main: sgx_register_pf_exception_handler failed, status=%#x\n", st);
+    // }
+    // else
+    // {
+    //     printf("[enclave] ecall_main: PF exception handler registered\n");
+    // }
+    // printf("[enclave] ecall_main: done\n");
+}
 
 int printf(const char* fmt, ...)
 {

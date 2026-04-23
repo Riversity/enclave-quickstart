@@ -102,7 +102,7 @@ rebuild_trts() {
         source_sdk_env
         cd "$SGX_REPO/sdk/trts"
         run make clean
-        run bash -lc 'make > trts.log'
+        run bash -lc 'make DEBUG=1 > trts.log'
         run cp ../../build/linux/libsgx_trts.a "$SGX_SDK/lib64/libsgx_trts.a"
     )
 }

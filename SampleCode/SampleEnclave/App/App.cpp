@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
+#include <chrono>
 
 # include <unistd.h>
 # include <pwd.h>
@@ -163,7 +164,7 @@ int initialize_enclave(void)
     
     /* Call sgx_create_enclave to initialize an enclave instance */
     /* Debug Support: set 2nd parameter to 1 */
-    ret = sgx_create_enclave(ENCLAVE_FILENAME, SGX_DEBUG_FLAG, NULL, NULL, &global_eid, NULL);
+    ret = sgx_create_enclave(ENCLAVE_FILENAME, 1, NULL, NULL, &global_eid, NULL);
     if (ret != SGX_SUCCESS) {
         print_error_message(ret);
         return -1;
@@ -196,21 +197,42 @@ int SGX_CDECL main(int argc, char *argv[])
         return -1; 
     } else {
         printf("Successfully initialized the enclave\n");
-        printf("Enter a character before exit ...\n");
+        printf("Enter a character before continue ...\n");
         getchar();
-        return 0;
+    }
+
+    {
+        sgx_status_t status = SGX_ERROR_UNEXPECTED;
+        auto start = std::chrono::high_resolution_clock::now();
+        printf("[DBG][H4] before ecall_main\n");
+        status = ecall_main(global_eid);
+        printf("[DBG][H4] ecall_main returned %#x\n", status);
+        if (status != SGX_SUCCESS)
+        {
+            printf("ecall_main returned %#x\n", status);
+            print_error_message(status);
+        }
+        else
+        {
+            printf("ecall_main succeeds.\n");
+        }
+        auto end = std::chrono::high_resolution_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+        printf("ecall_main took %lld microseconds.\n", (long long)duration.count());
     }
  
-    /* Utilize edger8r attributes */
-    edger8r_array_attributes();
-    edger8r_pointer_attributes();
-    edger8r_type_attributes();
-    edger8r_function_attributes();
+    // /* Utilize edger8r attributes */
+    // edger8r_array_attributes();
+    // edger8r_pointer_attributes();
+    // edger8r_type_attributes();
+    // edger8r_function_attributes();
     
-    /* Utilize trusted libraries */
-    ecall_libc_functions();
-    ecall_libcxx_functions();
-    ecall_thread_functions();
+    // /* Utilize trusted libraries */
+    // ecall_libc_functions();
+    // ecall_libcxx_functions();
+    // ecall_thread_functions();
+
+    
 
     /* Destroy the enclave */
     sgx_destroy_enclave(global_eid);

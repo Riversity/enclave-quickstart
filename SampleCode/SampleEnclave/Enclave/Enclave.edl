@@ -59,4 +59,9 @@ enclave {
         void ocall_print_string([in, string] const char *str);
     };
 
+    trusted {
+        /* Main enclave workload entry (mirrors kernel-sgx-driver SampleEnclave pattern). */
+        public void ecall_main(void);
+    };
+
 };

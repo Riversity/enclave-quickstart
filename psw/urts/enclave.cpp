@@ -675,11 +675,19 @@ sgx_target_info_t CEnclave::get_target_info()
 sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const
 {
     SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: enclave_rva=%llx, buffer=%p, size=%zu\n", enclave_rva, buffer, size);
-    if (buffer == NULL || size == 0 || m_map_handle == NULL || m_map_handle->base_addr == NULL)
+    if (buffer == NULL || size == 0)
     {
         SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: invalid parameter\n");
         return SGX_ERROR_INVALID_PARAMETER;
     }
+    
+    if(m_map_handle == NULL || m_map_handle->base_addr == NULL)
+    {
+        SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva %p: invalid parameter\n", m_map_handle);
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+    
+    SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: buffer=%p, size=%zu, m_map_handle=%p, m_map_handle->base_addr=%p\n", buffer, size, m_map_handle, m_map_handle->base_addr);
 
     if (enclave_rva > SIZE_MAX)
     {
@@ -697,6 +705,7 @@ sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer,
         return SGX_ERROR_UNEXPECTED;
     }
 
+    SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: success\n");
     return SGX_SUCCESS;
 }
 

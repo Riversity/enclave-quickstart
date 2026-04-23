@@ -297,7 +297,7 @@ sgx_status_t sgx_register_pf_exception_handler(void)
     s_pf_handler_token = sgx_register_exception_handler(1, pf_exception_handler);
     if (s_pf_handler_token == NULL)
     {
-        return SGX_ERROR_UNEXPECTED;
+        return SGX_ERROR_OUT_OF_MEMORY;
     }
 
     return SGX_SUCCESS;

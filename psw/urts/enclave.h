@@ -85,7 +85,7 @@ public:
     sgx_status_t init_uswitchless(const void* config);
     void destroy_uswitchless(void);
     sgx_target_info_t get_target_info();
-    void set_map_handle(map_handle_t *mh) { m_map_handle = mh; }
+    void set_map_handle(map_handle_t *mh) { m_map_handle = mh; SE_TRACE(SE_TRACE_DEBUG, "CEnclave::set_map_handle: m_map_handle=%p\n", m_map_handle); }
     sgx_status_t read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const;
     void set_write_buffer(void* wb) { m_write_buffer = wb; }
     void* get_write_buffer() const { return m_write_buffer; }
