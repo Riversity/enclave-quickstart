@@ -197,9 +197,10 @@ sgx_status_t hash_muse_page(
     return SGX_SUCCESS;
 }
 
-void test_data_written_to_file(const char* file_name, uint64_t rva)
+void test_data_written_to_file(const char* file_name, uint64_t file_offset)
 {
     se_file_handle_t fh = open_file(file_name);
+    se_trace_internal(SE_TRACE_DEBUG, "test_data_written_to_file: file_name=%s, offset=0x%llx\n", file_name, file_offset);
     if (fh == THE_INVALID_HANDLE)
     {
         se_trace(SE_TRACE_ERROR, OPEN_FILE_ERROR, file_name);
@@ -214,7 +215,7 @@ void test_data_written_to_file(const char* file_name, uint64_t rva)
     }
     // read hash_section and print it
     const uint8_t* base_addr = mh->base_addr;
-    const sgx_hash_section_t* hash_sec = GET_PTR(const sgx_hash_section_t, base_addr, rva);
+    const sgx_hash_section_t* hash_sec = GET_PTR(const sgx_hash_section_t, base_addr, file_offset);
     se_trace(SE_TRACE_DEBUG, "Number of hashed pages written: %llu\n", hash_sec->num_entries);
     se_trace(SE_TRACE_DEBUG, "4K bitmap base idx=%llu, pages=%llu, bytes=%llu\n",
              hash_sec->bitmap_base_page_idx, hash_sec->bitmap_num_pages, hash_sec->bitmap_size);
@@ -342,7 +343,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
             max_hashed_page_start = page_start;
             any_hashed = true;
 
-            if (parser->is_in_muse_interval(page_start)) {
+            if (!parser->is_in_muse_interval(page_start)) {
                 continue;
             }
 
@@ -437,8 +438,10 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
     }
 
     const uint64_t hash_rva = (uint64_t)hash_section->get_rva();
+    const uint64_t hash_offset = (uint64_t)(hash_section->raw_data() - mh->base_addr);
+    se_trace(SE_TRACE_DEBUG, ".sgx_hash rva=0x%llx, file_offset=0x%llx\n", hash_rva, hash_offset);
     if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
-                           reinterpret_cast<uint8_t*>(&hash_header), sizeof(hash_header), (long)hash_rva) == false) {
+                           reinterpret_cast<uint8_t*>(&hash_header), sizeof(hash_header), (long)hash_offset) == false) {
         close_handle(fh);
         return false;
     }
@@ -446,7 +449,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
         if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
                                reinterpret_cast<uint8_t*>(hashed_pages.data()),
                                (size_t)entries_bytes,
-                               (long)(hash_rva + sizeof(sgx_hash_section_t))) == false) {
+                               (long)(hash_offset + sizeof(sgx_hash_section_t))) == false) {
             close_handle(fh);
             return false;
         }
@@ -455,7 +458,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
         if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in,
                                reinterpret_cast<uint8_t*>(all_segs.data()),
                                (size_t)segs_bytes,
-                               (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes)) == false) {
+                               (long)(hash_offset + sizeof(sgx_hash_section_t) + entries_bytes)) == false) {
             close_handle(fh);
             return false;
         }
@@ -463,13 +466,13 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
     if (!page_bitmap.empty()) {
         if (write_data_to_file(output_file, std::ios::binary|std::ios::out|std::ios::in, page_bitmap.data(),
                                page_bitmap.size(),
-                               (long)(hash_rva + sizeof(sgx_hash_section_t) + entries_bytes + segs_bytes)) == false) {
+                               (long)(hash_offset + sizeof(sgx_hash_section_t) + entries_bytes + segs_bytes)) == false) {
             close_handle(fh);
             return false;
         }
     }
     // // test file is written
-    test_data_written_to_file(output_file, hash_rva);
+    test_data_written_to_file(output_file, hash_offset);
     close_handle(fh);
     return true;
 }

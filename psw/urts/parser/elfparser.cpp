@@ -89,7 +89,7 @@ const std::vector<std::string>& get_muse_interval_section_whitelist()
     return kCoreIntervalSections;
 }
 
-void build_core_interval_ranges(const ElfW(Ehdr) *elf_hdr,
+void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
                                 std::vector<std::pair<uint64_t, uint64_t>>& ranges)
 {
     ranges.clear();
@@ -773,7 +773,7 @@ sgx_status_t ElfParser::run_parser()
     if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size)) //[todo]
     {
         build_validate_ranges(m_valid_ranges);
-        build_core_interval_ranges(elf_hdr, m_core_interval_ranges);
+        build_muse_sections_ranges(elf_hdr, m_muse_sections_ranges);
         return SGX_SUCCESS;
     }
     else {
@@ -982,7 +982,7 @@ bool ElfParser::is_in_muse_interval(uint64_t page_start) const
     uint64_t page_end = page_start + page_size;
     
     // White-list policy: only pages that overlap a cached interval are treated as MUSE pages.
-    for (const auto& r : m_core_interval_ranges) {
+    for (const auto& r : m_muse_sections_ranges) {
         uint64_t sec_start = r.first;
         uint64_t sec_end = r.second;
         if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
