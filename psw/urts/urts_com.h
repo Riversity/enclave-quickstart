@@ -718,8 +718,8 @@ sgx_status_t _create_enclave_ex(const bool debug, se_file_handle_t pfile, se_fil
     ret = _create_enclave_from_buffer_ex(debug, mh->base_addr, (uint64_t)(file_size), file, prd_css_file,
                                          enclave_id, misc_attr, ex_features, ex_features_p, mh);
 
-    
-    unmap_file(mh);
+    if (ret != SGX_SUCCESS)
+        unmap_file(mh);
     return (sgx_status_t)ret;
 }
 

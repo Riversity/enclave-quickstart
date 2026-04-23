@@ -674,8 +674,10 @@ sgx_target_info_t CEnclave::get_target_info()
 
 sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const
 {
+    SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: enclave_rva=%llx, buffer=%p, size=%zu\n", enclave_rva, buffer, size);
     if (buffer == NULL || size == 0 || m_map_handle == NULL || m_map_handle->base_addr == NULL)
     {
+        SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: invalid parameter\n");
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
