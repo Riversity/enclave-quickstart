@@ -991,8 +991,8 @@ bool ElfParser::is_in_muse_interval(uint64_t page_start) const
             return true;
         }
     }
-    SE_TRACE(SE_TRACE_DEBUG, "muse whitelist miss: page %x not in any cached muse interval\n",
-             page_start);
+    // SE_TRACE(SE_TRACE_DEBUG, "muse whitelist miss: page %x not in any cached muse interval\n",
+    //          page_start);
     return false;
 }
 

@@ -3,7 +3,6 @@
 #include "sgx_tcrypto.h"
 #include "mbusafecrt.h"
 #include "sgx_trts.h"
-#include "sgx_trts_exception.h"
 #include "arch.h"
 #include "trts_inst.h"
 #include <string.h>
@@ -11,7 +10,7 @@
 extern uint64_t *enclave_ptr;
 extern uint64_t enclave_ptr_size;
 
-static const uint64_t SGX_EMA_STATE_PENDING = 0x8ULL; // same as ema.c
+/* SI_FLAG_PENDING in arch.h matches EMA pending bit used by sgx-emm (ema_t / sgx_mm_commit_data path). */
 const uint8_t __attribute__((section(SGX_HASH_SEC_NAME))) sgx_hash_sec_buf[SGX_HASH_SEC_SIZE] __attribute__((used, aligned (MUSE_PAGE_SIZE))) = {};
 
 const uint8_t* get_hash_sec_ptr()
@@ -230,15 +229,20 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
     const uint64_t page_size = 1ULL << page_shift;
     const uint64_t aligned_page_va = page_va & ~(page_size - 1);
     const muse_page_hash_t* entry = NULL;
+    /*
+     * sgx-emm (design_docs/SGX_EMM.md): on #PF in a MUSE/EDMM region, the trusted path verifies
+     * the page then commits the EAUG’d pending EPC with EACCEPTCOPY — same role as sgx_mm_commit_data.
+     * do_eacceptcopy @ trts_inst.h: (sec_info, dest enclave VA, src linear address of 4K copy).
+     */
     sgx_status_t ret = verify_enclave_ptr_page(aligned_page_va, page_shift, &entry);
     if (ret != SGX_SUCCESS)
     {
         return ret;
     }
 
-    // EACCEPTCOPY is page-granular (4KB), so iterate every 4KB sub-page in the hash unit.
-
     const sgx_hash_section_t* hash_sec = (const sgx_hash_section_t*)sgx_hash_sec_buf;
+    const uint8_t* const src_base = (const uint8_t*)(const void*)enclave_ptr;
+
     for (uint64_t page_off = 0; page_off < page_size; page_off += MUSE_PAGE_SIZE)
     {
         const uint64_t page_va_4k = aligned_page_va + page_off;
@@ -254,10 +258,13 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
             return ret;
         }
 
-        sec_info_t sec_info;
+        SE_DECLSPEC_ALIGN(sizeof(sec_info_t)) sec_info_t sec_info;
         memset(&sec_info, 0, sizeof(sec_info));
-        sec_info.flags = page_sec_info_flags |= SGX_EMA_STATE_PENDING;
-        if (do_eacceptcopy(&sec_info, (size_t)page_va_4k, (size_t)((const uint8_t*)enclave_ptr + page_off)) != 0)
+        /* Final REG page perms from hash; OR PENDING to accept the EAUG’d slot (see mm_vrd accept_pending_pages). */
+        sec_info.flags = (si_flags_t)(page_sec_info_flags | SI_FLAG_PENDING);
+
+        const size_t src = (size_t)(src_base + page_off);
+        if (do_eacceptcopy(&sec_info, (size_t)page_va_4k, src) != 0)
         {
             return SGX_ERROR_UNEXPECTED;
         }
@@ -265,8 +272,10 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
     return SGX_SUCCESS;
 }
 
+#ifndef SGX_PF_HANDLER_IN_ENCLAVE
+#include "sgx_trts_exception.h"
 
-static int pf_exception_handler(sgx_exception_info_t *info)
+static int pf_exception_handler(sgx_exception_info_t* info)
 {
     if (info == NULL || info->exception_valid == 0 ||
         info->exception_vector != SGX_EXCEPTION_VECTOR_PF)
@@ -284,8 +293,7 @@ static int pf_exception_handler(sgx_exception_info_t *info)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-
-sgx_status_t sgx_register_pf_exception_handler(void)
+sgx_status_t sgx_muse_trusted_register_pf_exception_handler(void)
 {
     static void* s_pf_handler_token = NULL;
 
@@ -302,4 +310,10 @@ sgx_status_t sgx_register_pf_exception_handler(void)
 
     return SGX_SUCCESS;
 }
+
+extern "C" void register_pf_exception_handler(void)
+{
+    (void)sgx_muse_trusted_register_pf_exception_handler();
+}
+#endif /* !SGX_PF_HANDLER_IN_ENCLAVE — SampleEnclaveData Makefile 定义该宏，PF 在 Enclave/Enclave.cpp */
 

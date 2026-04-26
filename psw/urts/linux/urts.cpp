@@ -98,6 +98,7 @@ extern "C" sgx_status_t __sgx_create_enclave_ex(const char *file_name,
     file.name = realpath(file_name, resolved_path);
     file.name_len = (uint32_t)strnlen_s(resolved_path, PATH_MAX);       
     ret = _create_enclave_ex(!!debug, fd, file, NULL, launch_token, launch_token_updated, enclave_id, misc_attr, ex_features, ex_features_p);
+    SE_TRACE(SE_TRACE_WARNING, "[urts] __sgx_create_enclave_ex: _create_enclave_ex returned 0x%x\n", ret);
     if(SGX_SUCCESS != ret && misc_attr)
     {
         sgx_misc_attribute_t plat_cap;

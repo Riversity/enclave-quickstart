@@ -61,7 +61,8 @@ enclave {
 
     trusted {
         /* Main enclave workload entry (mirrors kernel-sgx-driver SampleEnclave pattern). */
-        public void ecall_main(void);
+        public sgx_status_t ecall_main(void);
+        public void register_pf_exception_handler();
     };
 
 };

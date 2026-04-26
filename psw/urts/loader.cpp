@@ -390,6 +390,11 @@ int CLoader::build_muse_pages()
                 continue;
             }
 
+            se_trace(SE_TRACE_DEBUG, "Checking MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx\n",
+                     rva,
+                     page_attr,
+                     sec->get_si_flags());
+
             if (!m_parser.is_in_muse_interval(rva))
             {
                 continue;
@@ -405,6 +410,12 @@ int CLoader::build_muse_pages()
                          sec->get_si_flags(),
                          ret);
                 return ret;
+            } else {
+                SE_TRACE(SE_TRACE_DEBUG, "Mapped MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx, ret=0x%x\n",
+                         rva,
+                         page_attr,
+                         sec->get_si_flags(),
+                         ret);
             }
 
             max_allocated_page = rva;
@@ -695,7 +706,7 @@ int CLoader::build_secs(sgx_attributes_t * const secs_attr, sgx_config_id_t *con
     ret = enclave_creator->create_enclave(&m_secs, &m_enclave_id, &m_start_addr, ex_features, ex_features_p);
     if(SGX_SUCCESS == ret)
     {
-        SE_TRACE(SE_TRACE_NOTICE, "Enclave start addr. = %p, Size = 0x%llx, %llu KB\n", 
+        SE_TRACE(SE_TRACE_WARNING, "[urts] build_secs: enclave start=%p, size=0x%llx (%llu KB)\n", 
                  m_start_addr, m_metadata->enclave_size, m_metadata->enclave_size/1024);
     }
     // m_secs.mr_enclave value is not set previously
@@ -833,11 +844,11 @@ int CLoader::build_image(SGXLaunchToken * const lc, sgx_attributes_t * const sec
         goto fail;
     }
 
-    // if(SGX_SUCCESS != (ret = build_muse_pages()))
-    // {
-    //     SE_TRACE(SE_TRACE_WARNING, "build muse pages failed\n");
-    //     goto fail;
-    // }
+    if(SGX_SUCCESS != (ret = build_muse_pages()))
+    {
+        SE_TRACE(SE_TRACE_WARNING, "build muse pages failed\n");
+        goto fail;
+    }
 
     // build heap/thread context
     SE_TRACE_DEBUG("\n");

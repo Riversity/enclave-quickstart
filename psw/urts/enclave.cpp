@@ -45,7 +45,43 @@
 #include "rts.h"
 #include "get_thread_id.h"
 #include "sgx_switchless_itf.h"
+#include <stdio.h>
 
+/* First N bytes to print after read_file_data_by_rva (objdump/hex compare); 0 = disable. */
+#ifndef URTS_RVA_BUFFER_LEADING_HEX_BYTES
+#define URTS_RVA_BUFFER_LEADING_HEX_BYTES 8u
+#endif
+
+static void print_rva_buffer_leading_bytes_for_objdump_compare(uint64_t enclave_rva, const void *buffer, size_t size)
+{
+#if URTS_RVA_BUFFER_LEADING_HEX_BYTES == 0
+    (void)enclave_rva;
+    (void)buffer;
+    (void)size;
+    return;
+#else
+    if (buffer == NULL || size == 0)
+        return;
+    const size_t n = (size < (size_t)URTS_RVA_BUFFER_LEADING_HEX_BYTES)
+        ? size : (size_t)URTS_RVA_BUFFER_LEADING_HEX_BYTES;
+    const unsigned char *p = (const unsigned char *)buffer;
+    if (n == 8) {
+        const uint64_t u64le =
+            (uint64_t)p[0] | ((uint64_t)p[1] << 8) | ((uint64_t)p[2] << 16) | ((uint64_t)p[3] << 24) |
+            ((uint64_t)p[4] << 32) | ((uint64_t)p[5] << 40) | ((uint64_t)p[6] << 48) | ((uint64_t)p[7] << 56);
+        SE_TRACE(SE_TRACE_WARNING,
+            "[urts]   first8 @rva 0x%016llx: %02x %02x %02x %02x %02x %02x %02x %02x | u64@LE=0x%016llx (objdump: same 8B at this enclave file offset / rva)\n",
+            (unsigned long long)enclave_rva, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
+            (unsigned long long)u64le);
+    } else {
+        char line[96];
+        int pos = snprintf(line, sizeof(line), "[urts]   first%zu @rva 0x%016llx:", n, (unsigned long long)enclave_rva);
+        for (size_t i = 0; i < n && pos < (int)sizeof(line) - 4; i++)
+            pos += snprintf(line + (size_t)pos, sizeof(line) - (size_t)pos, " %02x", p[i]);
+        SE_TRACE(SE_TRACE_WARNING, "%s\n", line);
+    }
+#endif
+}
 
 int do_ecall(const int fn, const void *ocall_table, const void *ms, CTrustThread *trust_thread);
 int do_ocall(const bridge_fn_t bridge, void *ms);
@@ -674,20 +710,17 @@ sgx_target_info_t CEnclave::get_target_info()
 
 sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const
 {
-    SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: enclave_rva=%llx, buffer=%p, size=%zu\n", enclave_rva, buffer, size);
     if (buffer == NULL || size == 0)
     {
-        SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: invalid parameter\n");
+        SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: invalid (buffer or size)\n");
         return SGX_ERROR_INVALID_PARAMETER;
     }
     
     if(m_map_handle == NULL || m_map_handle->base_addr == NULL)
     {
-        SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva %p: invalid parameter\n", m_map_handle);
+        SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: invalid map (mh=%p)\n", m_map_handle);
         return SGX_ERROR_INVALID_PARAMETER;
     }
-    
-    SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: buffer=%p, size=%zu, m_map_handle=%p, m_map_handle->base_addr=%p\n", buffer, size, m_map_handle, m_map_handle->base_addr);
 
     if (enclave_rva > SIZE_MAX)
     {
@@ -700,12 +733,15 @@ sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer,
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
+    
     if (memcpy_s(buffer, size, m_map_handle->base_addr + offset, size) != 0)
     {
         return SGX_ERROR_UNEXPECTED;
     }
+    SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: rva=0x%llx size=%zu dst=%p map base=%p\n",
+        (unsigned long long)enclave_rva, size, buffer, m_map_handle->base_addr);
+    print_rva_buffer_leading_bytes_for_objdump_compare(enclave_rva, buffer, size);
 
-    SE_TRACE(SE_TRACE_DEBUG, "CEnclave::read_file_data_by_rva: success\n");
     return SGX_SUCCESS;
 }
 
@@ -714,7 +750,7 @@ CEnclavePool::CEnclavePool()
 {
     m_enclave_list = NULL;
     se_mutex_init(&m_enclave_mutex);
-    SE_TRACE(SE_TRACE_NOTICE, "enter CEnclavePool constructor\n");
+    SE_TRACE(SE_TRACE_WARNING, "[urts] CEnclavePool static init (order may be before/after other [urts] create logs)\n");
 }
 
 CEnclavePool *CEnclavePool::instance()

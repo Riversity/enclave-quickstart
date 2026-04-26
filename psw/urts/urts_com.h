@@ -484,7 +484,7 @@ static int __create_enclave(BinParser &parser,
         CEnclavePool::instance()->remove_enclave(loader.get_enclave_id(), status);
         goto fail;
     }
-    SE_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave\n");
+    SE_TRACE(SE_TRACE_WARNING, "[urts] tRTS initialize() completed (create in progress)\n");
 
     if(SGX_SUCCESS != (ret = loader.set_memory_protection()))
     {
@@ -507,7 +507,7 @@ static int __create_enclave(BinParser &parser,
             goto fail;
         }
     }
-        
+
     if (get_ex_feature_pointer(SGX_CREATE_ENCLAVE_EX_SWITCHLESS, ex_features, ex_features_p, (void **)&us_config) == -1)
     {
         ret = SGX_ERROR_INVALID_PARAMETER;
@@ -517,6 +517,8 @@ static int __create_enclave(BinParser &parser,
         goto fail;
 
     }
+
+    
     if (us_config)
     {
          if (SGX_SUCCESS != (ret = enclave->init_uswitchless(us_config)))
@@ -526,7 +528,6 @@ static int __create_enclave(BinParser &parser,
             CEnclavePool::instance()->remove_enclave(loader.get_enclave_id(), status);
             goto fail;
         }
-
     }
 
     *enclave_id = loader.get_enclave_id();
@@ -721,7 +722,6 @@ sgx_status_t _create_enclave_ex(const bool debug, se_file_handle_t pfile, se_fil
 
     ret = _create_enclave_from_buffer_ex(debug, mh->base_addr, (uint64_t)(file_size), file, prd_css_file,
                                          enclave_id, misc_attr, ex_features, ex_features_p, mh);
-
     if (ret != SGX_SUCCESS)
         unmap_file(mh);
     return (sgx_status_t)ret;

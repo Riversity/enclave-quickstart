@@ -197,50 +197,63 @@ int SGX_CDECL main(int argc, char *argv[])
         return -1; 
     } else {
         printf("Successfully initialized the enclave\n");
-        printf("Enter a character before continue ...\n");
-        getchar();
     }
 
+    sgx_status_t status = SGX_SUCCESS;
+    printf("[DBG][H3] before register_pf_exception_handler (ECALL)\n");
+    status = register_pf_exception_handler(global_eid);
+    printf("[DBG][H3] register_pf_exception_handler returned %#x\n", status);
+    if (status != SGX_SUCCESS)
     {
-        sgx_status_t status = SGX_ERROR_UNEXPECTED;
+        printf("register_pf_exception_handler returned %#x\n", status);
+        print_error_message(status);
+        return -1;
+    }
+    {
         auto start = std::chrono::high_resolution_clock::now();
         printf("[DBG][H4] before ecall_main\n");
-        status = ecall_main(global_eid);
-        printf("[DBG][H4] ecall_main returned %#x\n", status);
-        if (status != SGX_SUCCESS)
-        {
-            printf("ecall_main returned %#x\n", status);
-            print_error_message(status);
-        }
-        else
-        {
-            printf("ecall_main succeeds.\n");
-        }
-        auto end = std::chrono::high_resolution_clock::now();
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-        printf("ecall_main took %lld microseconds.\n", (long long)duration.count());
+        sgx_status_t enclave_ret = SGX_ERROR_UNEXPECTED;
+        status = ecall_main(global_eid, &enclave_ret);
+        printf("[DBG][H4] ecall_main: sgx_ecall status %#x, enclave retval %#x\n", status, enclave_ret);
+        // if (status != SGX_SUCCESS)
+        // {
+        //     printf("ecall_main sgx_ecall failed: %#x\n", status);
+        //     print_error_message(status);
+        // }
+        // else if (enclave_ret != SGX_SUCCESS)
+        // {
+        //     printf("ecall_main enclave returned %#x\n", enclave_ret);
+        //     print_error_message(enclave_ret);
+        // }
+        // else
+        // {
+        //     printf("ecall_main succeeds.\n");
+        // }
+        // auto end = std::chrono::high_resolution_clock::now();
+        // auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+        // printf("ecall_main took %lld microseconds.\n", (long long)duration.count());
     }
  
-    // /* Utilize edger8r attributes */
-    // edger8r_array_attributes();
-    // edger8r_pointer_attributes();
-    // edger8r_type_attributes();
-    // edger8r_function_attributes();
+    // // /* Utilize edger8r attributes */
+    // // edger8r_array_attributes();
+    // // edger8r_pointer_attributes();
+    // // edger8r_type_attributes();
+    // // edger8r_function_attributes();
     
-    // /* Utilize trusted libraries */
-    // ecall_libc_functions();
-    // ecall_libcxx_functions();
-    // ecall_thread_functions();
+    // // /* Utilize trusted libraries */
+    // // ecall_libc_functions();
+    // // ecall_libcxx_functions();
+    // // ecall_thread_functions();
 
     
 
-    /* Destroy the enclave */
-    sgx_destroy_enclave(global_eid);
+    // /* Destroy the enclave */
+    // sgx_destroy_enclave(global_eid);
     
-    printf("Info: SampleEnclave successfully returned.\n");
+    // printf("Info: SampleEnclave successfully returned.\n");
 
-    printf("Enter a character before exit ...\n");
-    getchar();
+    // printf("Enter a character before exit ...\n");
+    // getchar();
     return 0;
 }
 
