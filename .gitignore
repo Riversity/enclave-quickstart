@@ -73,3 +73,7 @@ trts_lib
 *.token
 
 newsdk
+
+*.dump
+
+*ignore*

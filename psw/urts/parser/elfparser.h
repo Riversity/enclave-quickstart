@@ -148,7 +148,7 @@ private:
     std::vector<std::pair<uint64_t, uint64_t>> m_valid_ranges; // validate ranges
     std::vector<std::pair<uint64_t, uint64_t>> m_muse_sections_ranges; // cached whitelist section RVA ranges
     const Section*         m_tls_section;
-    const Section*         m_core_section; /* enter_enclave and page_fault_handler */
+    const Section*         m_core_section; /* DEPRECATED */
     const Section*         m_hash_section;
     uint64_t               m_metadata_offset;
     uint64_t               m_metadata_block_size;/*multiple metadata block size*/
