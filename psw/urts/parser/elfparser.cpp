@@ -44,9 +44,9 @@ namespace {
 
 const ElfW(Shdr)* get_section_by_name(const ElfW(Ehdr) *elf_hdr, const char *name);
 
-const std::vector<std::string>& get_muse_interval_section_whitelist()
+const std::vector<std::string>& get_muse_interval_section_blacklist()
 {
-    static const std::vector<std::string> kCoreIntervalSections = {
+    static const std::vector<std::string> kMuseIntervalSections = {
         // ".interp",
         // ".note.gnu.build-id",
         // ".gnu.hash",
@@ -86,16 +86,15 @@ const std::vector<std::string>& get_muse_interval_section_whitelist()
         // ".strtab",
         // ".shstrtab",
     };
-    return kCoreIntervalSections;
+    return kMuseIntervalSections;
 }
 
-void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
 void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
                                 std::vector<std::pair<uint64_t, uint64_t>>& ranges)
 {
     ranges.clear();
 
-    for (const auto& section_name : kMuseIntervalSections) {
+    for (const auto& section_name : get_muse_interval_section_blacklist()) {
         const ElfW(Shdr) *shdr = get_section_by_name(elf_hdr, section_name.c_str());
         if (shdr == NULL) {
             continue;
@@ -775,7 +774,6 @@ sgx_status_t ElfParser::run_parser()
     {
         build_validate_ranges(m_valid_ranges);
         build_muse_sections_ranges(elf_hdr, m_muse_sections_ranges);
-        build_muse_sections_ranges(elf_hdr, m_muse_sections_ranges);
         return SGX_SUCCESS;
     }
     else {
@@ -984,7 +982,6 @@ bool ElfParser::is_in_muse_interval(uint64_t page_start) const
     uint64_t page_end = page_start + page_size;
     
     // White-list policy: only pages that overlap a cached interval are treated as MUSE pages.
-    for (const auto& r : m_muse_sections_ranges) {
     for (const auto& r : m_muse_sections_ranges) {
         uint64_t sec_start = r.first;
         uint64_t sec_end = r.second;
