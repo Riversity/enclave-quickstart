@@ -62,7 +62,7 @@ enclave {
     trusted {
         /* Main enclave workload entry (mirrors kernel-sgx-driver SampleEnclave pattern). */
         public sgx_status_t ecall_main(void);
-        public sgx_status_t sgx_muse_trusted_register_pf_exception_handler();
+        public sgx_status_t sgx_muse_trusted_register_pf_exception_handler(void);
     };
 
 };

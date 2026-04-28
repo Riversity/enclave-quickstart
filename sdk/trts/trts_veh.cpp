@@ -66,9 +66,9 @@
  * [3] g_aexnotify_supported  [4] phase1 is_exception_handled(0/1)  [5] 2=经 handler_end 快照
  * [6] 递增序号  [7] 总记录次数
  */
-extern "C" {
-volatile uint32_t g_trts_veh_exit_dbg[8] = {0};
-}
+// extern "C" {
+// volatile uint32_t g_trts_veh_exit_dbg[8] = {0};
+// }
 extern "C" int printf(const char *fmt, ...);
 
 typedef struct _handler_node_t
@@ -361,16 +361,16 @@ extern "C" __attribute__((regparm(1))) void internal_handle_exception(sgx_except
     memcpy_s(info->xsave_area, info->xsave_size, xsave_in_ssa, info->xsave_size);
 
     /* 对应 g_trts_veh_exit_dbg 注释于文件顶部（phase1 已在 handler_end 写入） */
-    {
-        const volatile uint32_t *d = g_trts_veh_exit_dbg;
-        printf(
-            "[trts_veh:phase2] g_trts_veh_exit_dbg — "
-            "[0]valid(SSA)=%u [1]vector=%u [2]exit_type=%u | "
-            "[3]aexnotify=%u [4]phase1 handled=%u [5]path(2=handler_end)=%u | "
-            "[6]seq=%u [7]hits=%u\n",
-            (unsigned)d[0], (unsigned)d[1], (unsigned)d[2], (unsigned)d[3],
-            (unsigned)d[4], (unsigned)d[5], (unsigned)d[6], (unsigned)d[7]);
-    }
+    // {
+    //     // const volatile uint32_t *d = g_trts_veh_exit_dbg;
+    //     printf(
+    //         "[trts_veh:phase2] g_trts_veh_exit_dbg — "
+    //         "[0]valid(SSA)=%u [1]vector=%u [2]exit_type=%u | "
+    //         "[3]aexnotify=%u [4]phase1 handled=%u [5]path(2=handler_end)=%u | "
+    //         "[6]seq=%u [7]hits=%u\n",
+    //         (unsigned)d[0], (unsigned)d[1], (unsigned)d[2], (unsigned)d[3],
+    //         (unsigned)d[4], (unsigned)d[5], (unsigned)d[6], (unsigned)d[7]);
+    // }
 
     if (info->exception_valid == 0) {
         goto exception_handling_end;
@@ -690,14 +690,14 @@ handler_end:
     info->exception_valid = is_exception_handled ? 0 : ssa_gpr->exit_info.valid;
     info->exception_vector = (sgx_exception_vector_t)ssa_gpr->exit_info.vector;
     info->exception_type = (sgx_exception_type_t)ssa_gpr->exit_info.exit_type;
-    g_trts_veh_exit_dbg[0] = (uint32_t)ssa_gpr->exit_info.valid;
-    g_trts_veh_exit_dbg[1] = (uint32_t)ssa_gpr->exit_info.vector;
-    g_trts_veh_exit_dbg[2] = (uint32_t)ssa_gpr->exit_info.exit_type;
-    g_trts_veh_exit_dbg[3] = (uint32_t)g_aexnotify_supported;
-    g_trts_veh_exit_dbg[4] = is_exception_handled ? 1u : 0u;
-    g_trts_veh_exit_dbg[5] = 2u;
-    g_trts_veh_exit_dbg[6]++;
-    g_trts_veh_exit_dbg[7]++;
+    // g_trts_veh_exit_dbg[0] = (uint32_t)ssa_gpr->exit_info.valid;
+    // g_trts_veh_exit_dbg[1] = (uint32_t)ssa_gpr->exit_info.vector;
+    // g_trts_veh_exit_dbg[2] = (uint32_t)ssa_gpr->exit_info.exit_type;
+    // g_trts_veh_exit_dbg[3] = (uint32_t)g_aexnotify_supported;
+    // g_trts_veh_exit_dbg[4] = is_exception_handled ? 1u : 0u;
+    // g_trts_veh_exit_dbg[5] = 2u;
+    // g_trts_veh_exit_dbg[6]++;
+    // g_trts_veh_exit_dbg[7]++;
 
     info->xsave_size = thread_data->xsave_size;
 

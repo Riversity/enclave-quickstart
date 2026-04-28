@@ -37,6 +37,62 @@
 #include "sgx_error.h"
 #include "sgx_sections.h"
 
+/*
+ * MUSE #PF VEH：仅本 sample 在 Enclave.cpp 实现；Makefile 对 sgx_sections.o 传入 -DSGX_PF_HANDLER_IN_ENCLAVE，
+ * 以省略 sdk/section/sgx_sections.cpp 内同符号。其它 sample 仍用 sdk 内默认实现。
+ */
+// #include "sgx_trts.h"
+// #include "sgx_trts_exception.h"
+
+// static int pf_exception_handler(sgx_exception_info_t* info)
+// {
+//     if (info == NULL || info->exception_valid == 0 ||
+//         info->exception_vector != SGX_EXCEPTION_VECTOR_PF)
+//     {
+//         return EXCEPTION_CONTINUE_SEARCH;
+//     }
+
+//     const uint64_t fault_va = info->exinfo.faulting_address;
+//     printf("[enclave][Enclave.cpp pf_handler] #PF fault_va=0x%llx\n",
+//            (unsigned long long)fault_va);
+
+//     if (sgx_pf_eacceptcopy_from_enclave_ptr(
+//             fault_va,
+//             SGX_HASH_PAGE_SHIFT_DEFAULT) == SGX_SUCCESS)
+//     {
+//         printf("[enclave][Enclave.cpp pf_handler] eacceptcopy ok va=0x%llx\n",
+//                (unsigned long long)fault_va);
+//         return EXCEPTION_CONTINUE_EXECUTION;
+//     }
+
+//     printf("[enclave][Enclave.cpp pf_handler] eacceptcopy failed va=0x%llx\n",
+//            (unsigned long long)fault_va);
+//     return EXCEPTION_CONTINUE_SEARCH;
+// }
+
+// sgx_status_t sgx_muse_trusted_register_pf_exception_handler(void)
+// {
+//     static void* s_pf_handler_token = NULL;
+
+//     if (s_pf_handler_token != NULL)
+//     {
+//         return SGX_SUCCESS;
+//     }
+
+//     s_pf_handler_token = sgx_register_exception_handler(1, pf_exception_handler);
+//     if (s_pf_handler_token == NULL)
+//     {
+//         return SGX_ERROR_OUT_OF_MEMORY;
+//     }
+
+//     return SGX_SUCCESS;
+// }
+
+extern "C" void register_pf_exception_handler(void)
+{
+    (void)sgx_muse_trusted_register_pf_exception_handler();
+}
+
 enum {
     k_sgx_muse_page_size = 4096,
     k_sgx_muse_buf_pages = 16,
