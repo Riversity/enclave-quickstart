@@ -100,6 +100,7 @@ public:
     // [cjh addition] Get the ranges (RVA start, RVA end) to be validated.
     void build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>& ranges);
     const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const { return m_valid_ranges; }
+    const std::vector<std::pair<uint64_t, uint64_t>>& get_muse_sections_ranges() const { return m_muse_sections_ranges; }
     bool is_in_muse_interval(uint64_t page_start) const;
 
     // [cjh addition] customized sections (like hash, core)

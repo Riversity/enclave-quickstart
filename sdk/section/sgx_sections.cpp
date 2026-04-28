@@ -309,8 +309,8 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
         const size_t src = (size_t)(src_base + page_off);
 
         printf("[<sgx_sections.cpp>]Trying EACCEPTCOPY\n");
-        printf("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, secinfo_addr: %p, sec_info.flags 0x%lx, sec_info all 0x%lx, src_content:\n",
-               (page_va_4k + g_enclave_base), (void*)src, (void*)&sec_info, sec_info.flags, *(reinterpret_cast<uint64_t*>(&sec_info)));
+        printf("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, secinfo_addr: %p, sec_info.flags 0x%lx, src_content:\n",
+               (page_va_4k + g_enclave_base), (void*)src, (void*)&sec_info, sec_info.flags);
         for (size_t i = 0; i < 16 && i < page_size; i += 4)
         {
             printf("  %04lx: %02x%02x%02x%02x\n", i, ((uint8_t*)src)[i], ((uint8_t*)src)[i + 1], ((uint8_t*)src)[i + 2], ((uint8_t*)src)[i + 3]);
@@ -336,13 +336,14 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
 
 static int pf_exception_handler(sgx_exception_info_t* info)
 {
-    printf("[<sgx_sections.cpp>]PF exception handler invoked! valid: %x, vector: %d, errcd: %x, p:%x, rw: %x, sgx: %x\n", info->exception_valid, info->exception_vector, reinterpret_cast<_sgx_pfinfo*>(&info->exinfo)->pfec.errcd,
-    reinterpret_cast<_sgx_pfinfo*>(&info->exinfo)->pfec.p, reinterpret_cast<_sgx_pfinfo*>(&info->exinfo)->pfec.rw, reinterpret_cast<_sgx_pfinfo*>(&info->exinfo)->pfec.sgx);
     if (info == NULL || info->exception_valid == 0 ||
         info->exception_vector != SGX_EXCEPTION_VECTOR_PF)
     {
         return EXCEPTION_CONTINUE_SEARCH;
     }
+
+    printf("[<sgx_sections.cpp>]PF exception handler invoked! valid: %x, vector: %d\n",
+           info->exception_valid, info->exception_vector);
 
     if (sgx_pf_eacceptcopy_from_enclave_ptr(
             info->exinfo.faulting_address,

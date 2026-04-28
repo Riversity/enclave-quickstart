@@ -111,6 +111,8 @@ typedef enum {
                                             with no gaps in addresses below the last committed page. */
 } enclave_alloc_flags_t;
 
+#define ENCLAVE_EMA_MUSE_INTERNAL 0x80000000U
+
 typedef enum {
     ENCLAVE_LAUNCH_TOKEN = 0x1
 } enclave_info_type_t;

@@ -49,6 +49,7 @@
 #include "metadata.h"
 #include "edmm_utility.h"
 #include <assert.h>
+#include <errno.h>
 #include <vector>
 #include <tuple>
 #include <algorithm>
@@ -127,6 +128,11 @@ uint64_t CLoader::get_elrange_start_addr() const
 uint64_t CLoader::get_elrange_size() const
 {
     return m_elrange_size;
+}
+
+const std::vector<std::pair<uint64_t, uint64_t>>& CLoader::get_muse_ranges() const
+{
+    return m_parser.get_muse_sections_ranges();
 }
 
 const std::vector<std::pair<tcs_t *, bool>>& CLoader::get_tcs_list() const
@@ -355,71 +361,36 @@ int CLoader::build_partial_page(const uint64_t rva, const uint64_t size, const v
 int CLoader::build_muse_pages()
 {
     int ret = SGX_SUCCESS;
+    const std::vector<std::pair<uint64_t, uint64_t>>& muse_ranges = get_muse_ranges();
 
-    std::vector<Section*> sections = m_parser.get_sections();
-    if (sections.empty())
+    for (std::vector<std::pair<uint64_t, uint64_t>>::const_iterator it = muse_ranges.begin();
+         it != muse_ranges.end();
+         ++it)
     {
-        return ret;
-    }
+        const uint64_t range_start = it->first;
+        const uint64_t range_end = it->second;
+        const uint64_t rva = TRIM_TO_PAGE(range_start);
+        const uint64_t size = ROUND_TO(range_end - rva, SE_PAGE_SIZE);
 
-    std::sort(sections.begin(), sections.end(),
-              [](const Section* a, const Section* b) {
-                  return a->get_rva() < b->get_rva();
-              });
-
-    // Track pages already processed to avoid repeated allocation when sections overlap.
-    uint64_t max_allocated_page = 0;
-    bool has_allocated_page = false;
-
-    for (size_t i = 0; i < sections.size(); ++i)
-    {
-        const Section* sec = sections[i];
-        const uint64_t sec_rva = static_cast<uint64_t>(sec->get_rva());
-        const uint64_t sec_virtual_size = static_cast<uint64_t>(sec->virtual_size());
-        const uint64_t page_size = static_cast<uint64_t>(SE_PAGE_SIZE);
-        const uint64_t page_mask = ~(page_size - 1ULL);
-        const uint64_t sec_start = sec_rva & page_mask;
-        const uint64_t sec_end = (sec_rva + sec_virtual_size + page_size - 1ULL) & page_mask;
-        const uint32_t page_attr = ENCLAVE_PAGE_REG |
-                                   (uint32_t)(sec->get_si_flags() & SI_MASK_MEM_ATTRIBUTE);
-
-        for (uint64_t rva = sec_start; rva < sec_end; rva += SE_PAGE_SIZE)
+        if (size == 0)
         {
-            if (has_allocated_page && rva <= max_allocated_page)
-            {
-                continue;
-            }
+            continue;
+        }
 
-            se_trace(SE_TRACE_DEBUG, "Checking MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx\n",
-                     rva,
-                     page_attr,
-                     sec->get_si_flags());
+        se_trace(SE_TRACE_DEBUG,
+                 "[cjh] build_muse_pages range map: rva=0x%llx, size=0x%llx\n",
+                 (unsigned long long)rva,
+                 (unsigned long long)size);
 
-            if (!m_parser.is_in_muse_interval(rva))
-            {
-                continue;
-            }
-
-            ret = get_enclave_creator()->alloc_muse_page(ENCLAVE_ID_IOCTL, rva, page_attr);
-            if (ret != SGX_SUCCESS)
-            {
-                se_trace(SE_TRACE_WARNING,
-                         "Failed to map MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx, ret=0x%x\n",
-                         rva,
-                         page_attr,
-                         sec->get_si_flags(),
-                         ret);
-                return ret;
-            } else {
-                SE_TRACE(SE_TRACE_DEBUG, "Mapped MUSE page: rva=0x%llx, attr=0x%x, sec_flags=0x%llx, ret=0x%x\n",
-                         rva,
-                         page_attr,
-                         sec->get_si_flags(),
-                         ret);
-            }
-
-            max_allocated_page = rva;
-            has_allocated_page = true;
+        ret = get_enclave_creator()->alloc_muse_pages(ENCLAVE_ID_IOCTL, rva, size);
+        if (ret != SGX_SUCCESS)
+        {
+            se_trace(SE_TRACE_WARNING,
+                     "Failed to map MUSE range: rva=0x%llx, size=0x%llx, ret=0x%x\n",
+                     (unsigned long long)rva,
+                     (unsigned long long)size,
+                     ret);
+            return ret;
         }
     }
 
@@ -1177,6 +1148,36 @@ int CLoader::set_memory_protection()
     if (SGX_SUCCESS != ret)
     {
         return ret;
+    }
+    const std::vector<std::pair<uint64_t, uint64_t>>& muse_ranges = get_muse_ranges();
+    for (std::vector<std::pair<uint64_t, uint64_t>>::const_iterator it = muse_ranges.begin();
+         it != muse_ranges.end();
+         ++it)
+    {
+        const uint64_t range_start = it->first;
+        const uint64_t range_end = it->second;
+        const uint64_t rva = TRIM_TO_PAGE(range_start);
+        const uint64_t size = ROUND_TO(range_end - rva, SE_PAGE_SIZE);
+
+        if (size == 0)
+        {
+            continue;
+        }
+
+        ret = mprotect(GET_PTR(void, m_start_addr, rva), (size_t)size, PROT_READ | PROT_WRITE);
+        if (ret != 0)
+        {
+            SE_TRACE(SE_TRACE_WARNING,
+                     "[cjh] mprotect MUSE range RW failed: rva=0x%llx, size=0x%llx, errno=%d\n",
+                     (unsigned long long)rva,
+                     (unsigned long long)size,
+                     errno);
+            return SGX_ERROR_UNEXPECTED;
+        }
+        SE_TRACE(SE_TRACE_DEBUG,
+                 "[cjh] MUSE range kept RW for EACCEPTCOPY: rva=0x%llx, size=0x%llx\n",
+                 (unsigned long long)rva,
+                 (unsigned long long)size);
     }
     return SGX_SUCCESS;
 

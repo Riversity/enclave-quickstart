@@ -91,6 +91,7 @@ typedef struct _mem_region_t {
 } mem_region_t;
 
 static std::map<void*, mem_region_t> s_enclave_mem_region;
+static std::map<void*, mem_region_t> s_enclave_muse_region;
 
 static bool open_file(int *hFile)
 {
@@ -188,6 +189,38 @@ static void* get_enclave_base_address_from_address(void* target_address)
     }
     return base_addr;
 
+}
+
+static bool ranges_overlap(uint64_t left_start, uint64_t left_size,
+                           uint64_t right_start, uint64_t right_size)
+{
+    if (left_size == 0 || right_size == 0)
+        return false;
+
+    uint64_t left_end = left_start + left_size;
+    uint64_t right_end = right_start + right_size;
+
+    if (left_end < left_start || right_end < right_start)
+        return false;
+
+    return left_end > right_start && right_end > left_start;
+}
+
+static bool is_muse_range(void* target_addr, size_t target_size)
+{
+    void* base_addr = get_enclave_base_address_from_address(target_addr);
+    if (base_addr == NULL)
+        return false;
+
+    LockGuard lock(&s_enclave_mutex);
+    std::map<void*, mem_region_t>::const_iterator it = s_enclave_muse_region.find(base_addr);
+    if (it == s_enclave_muse_region.end())
+        return false;
+
+    return ranges_overlap((uint64_t)(uintptr_t)target_addr,
+                          (uint64_t)target_size,
+                          (uint64_t)(uintptr_t)it->second.addr,
+                          (uint64_t)it->second.len);
 }
 
 static bool get_elrange_from_base_address(void* base_address, enclave_elrange_t* enclave_elrange)
@@ -1262,6 +1295,7 @@ extern "C" bool COMM_API enclave_delete(
         s_enclave_size.erase(base_address);
         s_enclave_init.erase(base_address);
         s_enclave_mem_region.erase(base_address);
+        s_enclave_muse_region.erase(base_address);
         if (s_driver_type == SGX_DRIVER_IN_KERNEL)
         {
             int hfile_temp = s_hfile[base_address];
@@ -1386,7 +1420,6 @@ uint32_t COMM_API enclave_alloc(
     COMM_OUT_OPT uint32_t* enclave_error)
 {
     UNUSED(data_properties);
-    UNUSED(alloc_flags);
 
     int ret = ENCLAVE_UNEXPECTED;
     SE_TRACE(SE_TRACE_DEBUG,
@@ -1439,6 +1472,19 @@ uint32_t COMM_API enclave_alloc(
     }
     else
     {
+        if ((alloc_flags & ENCLAVE_EMA_MUSE_INTERNAL) != 0)
+        {
+            LockGuard lock(&s_enclave_mutex);
+            s_enclave_muse_region[enclave_base] = {
+                target_addr,
+                target_size,
+                PROT_READ | PROT_WRITE
+            };
+            SE_TRACE(SE_TRACE_DEBUG,
+                     "[cjh] registered MUSE range %p ( %llX )\n",
+                     target_addr,
+                     target_size);
+        }
         ret = ENCLAVE_ERROR_SUCCESS;
     }
     if (enclave_error != NULL)
@@ -1668,6 +1714,16 @@ uint32_t COMM_API enclave_modify(
             *enclave_error = ENCLAVE_INVALID_PARAMETER;
         return ENCLAVE_INVALID_PARAMETER;
     }
+    if (is_muse_range(target_addr, target_size) &&
+        to_data_properties != (SGX_EMA_PAGE_TYPE_REG | SGX_EMA_PROT_READ_EXEC))
+    {
+        SE_TRACE(SE_TRACE_DEBUG,
+            "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
+            target_addr, target_size, from_data_properties, to_data_properties);
+        if (enclave_error != NULL)
+            *enclave_error = ENCLAVE_ERROR_SUCCESS;
+        return ENCLAVE_ERROR_SUCCESS;
+    }
     function<int(int, void *, size_t)> _trim = trim;
     function<int(int, void *, size_t)> _trim_accept = trim_accept;
     function<int(int, void *, size_t)> _mktcs = mktcs;
@@ -1698,6 +1754,18 @@ uint32_t COMM_API enclave_modify(
     }
     int prot_to = (to_data_properties & PROT_MASK);
     int prot_from = (from_data_properties & PROT_MASK);
+    if (is_muse_range(target_addr, target_size))
+    {
+        SE_TRACE(SE_TRACE_DEBUG,
+                 "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
+                 target_addr,
+                 target_size,
+                 from_data_properties,
+                 to_data_properties);
+        if (enclave_error != NULL)
+            *enclave_error = ENCLAVE_ERROR_SUCCESS;
+        return ENCLAVE_ERROR_SUCCESS;
+    }
     if ((prot_to != prot_from) && (type_to != type_from))
     {
         if (enclave_error != NULL)

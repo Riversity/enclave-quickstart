@@ -710,6 +710,9 @@ sgx_target_info_t CEnclave::get_target_info()
 
 sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const
 {
+    UNUSED(enclave_rva); 
+    UNUSED(buffer);
+    UNUSED(size);
     if (buffer == NULL || size == 0)
     {
         SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: invalid (buffer or size)\n");

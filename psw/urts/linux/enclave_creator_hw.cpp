@@ -51,6 +51,9 @@
 #include <stdlib.h>
 #include "sgx_mm.h"
 #define POINTER_TO_U64(A) ((__u64)((uintptr_t)(A)))
+#ifndef ENCLAVE_EMA_MUSE_INTERNAL
+#define ENCLAVE_EMA_MUSE_INTERNAL 0x80000000U
+#endif
   
 static EnclaveCreatorHW g_enclave_creator_hw;
 
@@ -233,15 +236,30 @@ int EnclaveCreatorHW::add_enclave_page(sgx_enclave_id_t enclave_id, void *src, u
 
 int EnclaveCreatorHW::alloc_muse_page(sgx_enclave_id_t enclave_id, uint64_t rva, uint32_t page_attr)
 {
+    UNUSED(page_attr);
+    return alloc_muse_pages(enclave_id, rva, SE_PAGE_SIZE);
+}
+
+int EnclaveCreatorHW::alloc_muse_pages(sgx_enclave_id_t enclave_id, uint64_t rva, uint64_t size)
+{
+    assert((rva & ((1 << SE_PAGE_SHIFT) - 1)) == 0);
+    assert((size & ((1 << SE_PAGE_SHIFT) - 1)) == 0);
+
     uint32_t enclave_error = ENCLAVE_ERROR_SUCCESS;
     uint32_t alloc_ret = enclave_alloc((void *)(enclave_id + rva),
-                                       SE_PAGE_SIZE,
-                                       0,
-                                       page_attr,
+                                       (size_t)size,
+                                       (uint32_t)ENCLAVE_PAGE_REG,
+                                       (uint32_t)ENCLAVE_EMA_COMMIT_ON_DEMAND | ENCLAVE_EMA_MUSE_INTERNAL,
                                        &enclave_error);
     if (alloc_ret != ENCLAVE_ERROR_SUCCESS)
     {
-        return SGX_ERROR_UNEXPECTED;
+        SE_TRACE(SE_TRACE_WARNING,
+                 "Failed to allocate MUSE range: rva=0x%llx, size=0x%llx, alloc_ret=0x%x, enclave_error=0x%x\n",
+                 (unsigned long long)rva,
+                 (unsigned long long)size,
+                 alloc_ret,
+                 enclave_error);
+        return error_api2urts(alloc_ret);
     }
 
     return SGX_SUCCESS;

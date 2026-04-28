@@ -44,6 +44,8 @@
 #include <sys/auxv.h>
 #include <elf.h>
 #include "se_error_internal.h"
+#include <stdio.h>
+#include <time.h>
 
 
 
@@ -103,6 +105,83 @@ extern "C" int vdso_sgx_enter_enclave_wrapper(unsigned long rdi, unsigned long r
 void reg_sig_handler();
 int do_ecall(const int fn, const void *ocall_table, const void *ms, CTrustThread *trust_thread);
 static const uint32_t SGX_PF_EXCEPTION_VECTOR = 14;
+
+/* vDSO user_handler: human-readable context for sgx_urts_vdso_handler traces */
+static const char *vdso_enclu_leaf_name(__u32 f)
+{
+    switch (f) {
+    case 0: return "SE_EREPORT";
+    case 1: return "SE_EGETKEY";
+    case 2: return "SE_EENTER";
+    case 3: return "SE_ERESUME";
+    case 4: return "SE_EEXIT";
+    case 5: return "SE_EACCEPT";
+    case 6: return "SE_EMODPE";
+    case 7: return "SE_EACCEPTCOPY";
+    case 8: return "SE_EVERIFYREPORT2";
+    case 9: return "SE_EDECCSSA";
+    default: return "SE_?";
+    }
+}
+
+/* Intel SDM Vol.3: #PF error code; bit15 often used for SGX page-related faults */
+static void vdso_pf_error_decode(uint32_t err, char *out, size_t olen)
+{
+    if (olen < 2) {
+        if (olen) out[0] = 0;
+        return;
+    }
+    size_t w = 0;
+    w += (size_t)snprintf(out + w, olen - w, "PF_err(0x%x) bits:", err);
+    if (w >= olen) return;
+    if (err & 0x1u) w += (size_t)snprintf(out + w, olen - w, "P|");
+    if (err & 0x2u) w += (size_t)snprintf(out + w, olen - w, "W|");
+    if (err & 0x4u) w += (size_t)snprintf(out + w, olen - w, "U|");
+    if (err & 0x8u) w += (size_t)snprintf(out + w, olen - w, "Rsvd|");
+    if (err & 0x10u) w += (size_t)snprintf(out + w, olen - w, "I|");
+    if (err & 0x20u) w += (size_t)snprintf(out + w, olen - w, "PK|");
+    if (err & 0x8000u) w += (size_t)snprintf(out + w, olen - w, "SGX|");
+    (void)snprintf(out + w, olen - w, " (P=present/legacy W=write U=user I=ifetch)");
+}
+
+/* decimal vector, matches arch/IDT naming */
+static const char *vdso_x86_vector_brief(unsigned v)
+{
+    switch (v) {
+    case 0:  return "DE(divide)";
+    case 1:  return "DB(debug)";
+    case 2:  return "NMI";
+    case 3:  return "BP(breakpoint)";
+    case 4:  return "OF(overflow)";
+    case 5:  return "BR(bound)";
+    case 6:  return "UD(invalid-opcode)";
+    case 7:  return "NM(dev-notAvail)";
+    case 8:  return "DF(double-fault)";
+    case 9:  return "CSO(legacy)";
+    case 10: return "TS(invalid-TSS)";
+    case 11: return "NP(segment-NP)";
+    case 12: return "SS(stack)";
+    case 13: return "GP(general-protection)";
+    case 14: return "PF(page-fault)";
+    case 15: return "rsvd(15)";
+    case 16: return "MF(x87)";
+    case 17: return "AC(align-check)";
+    case 18: return "MC(machine-check)";
+    case 19: return "XM(SIMD/FP)";
+    case 20: return "VE(virtualization)";
+    default: return "see-SDM";
+    }
+}
+
+static void vdso_urts_time_str(char *out, size_t olen)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        (void)snprintf(out, olen, "monotonic_ts=?");
+        return;
+    }
+    (void)snprintf(out, olen, "monotonic_ts=%ld.%09ld", (long)ts.tv_sec, ts.tv_nsec);
+}
 
 static const uint32_t DEFAULT_PF_PAGE_SHIFT = 12;
 static const uint32_t MIN_PF_PAGE_SHIFT = 12;
@@ -379,20 +458,31 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
             run->user_data = SGX_ERROR_UNEXPECTED;
             return 0;
         }
+        char v_ts[64], v_pfd[224];
+        vdso_urts_time_str(v_ts, sizeof v_ts);
+        if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR) {
+            vdso_pf_error_decode((uint32_t)run->exception_error_code, v_pfd, sizeof v_pfd);
+        } else {
+            v_pfd[0] = 0;
+        }
         if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR)
             {
                 const uint32_t page_shift = get_pf_page_shift_for_enclave(enclave);
                 SE_TRACE(SE_TRACE_WARNING,
-                         "[urts vDSO] SE_ERESUME: #PF (MUSE/enclave_ptr prep path), fault_addr=0x%llx, err_code=0x%x, page_shift=%u\n",
+                         "[urts vDSO] SE_ERESUME: #PF (MUSE/enclave_ptr prep) "
+                         "leaf=%s(0x%x) %s enclaveId=0x%llx tcs=0x%llx fault=0x%llx vector=%s dec=%u %s page_shift=%u\n",
+                         vdso_enclu_leaf_name(run->function), (unsigned)run->function, v_ts,
+                         (unsigned long long)enclave->get_enclave_id(),
+                         (unsigned long long)run->tcs,
                          (unsigned long long)run->exception_addr,
-                         (unsigned int)run->exception_error_code,
-                         (unsigned int)page_shift);
+                         vdso_x86_vector_brief((unsigned)run->exception_vector),
+                         (unsigned)run->exception_vector, v_pfd, (unsigned)page_shift);
                 sgx_status_t prep_ret = prepare_enclave_ptr_page(enclave, run->exception_addr, page_shift);
                 if (prep_ret != SGX_SUCCESS)
                 {
                     SE_TRACE(SE_TRACE_WARNING,
-                             "[urts vDSO] prepare_enclave_ptr_page failed, fault_addr=0x%llx, shift=%u, ret=0x%x\n",
-                             (unsigned long long)run->exception_addr, page_shift, prep_ret);
+                             "[urts vDSO] prepare_enclave_ptr_page failed, fault=0x%llx shift=%u ret=0x%x\n",
+                             (unsigned long long)run->exception_addr, (unsigned)page_shift, prep_ret);
                 }
             }
         if(enclave->get_aex_notify() != true)
@@ -400,11 +490,16 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
             //directly use the original tcs
             unsigned int ret = do_ecall(ECMD_EXCEPT, ocall_table, NULL, trust_thread);
             SE_TRACE(SE_TRACE_WARNING,
-                     "[urts vDSO] do_ecall(ECMD_EXCEPT) ret=0x%x (vector=0x%x, fault_addr=0x%llx, %s)\n",
-                     ret,
-                     (unsigned int)run->exception_vector,
+                     "[urts vDSO] do_ecall(ECMD_EXCEPT) ret=0x%x aex=0 %s enclaveId=0x%llx tcs=0x%llx "
+                     "vector=%s(%u) fault=0x%llx ex_err=0x%x %s out=%s\n",
+                     ret, v_ts,
+                     (unsigned long long)enclave->get_enclave_id(), (unsigned long long)run->tcs,
+                     vdso_x86_vector_brief((unsigned)run->exception_vector),
+                     (unsigned)run->exception_vector,
                      (unsigned long long)run->exception_addr,
-                     (SGX_SUCCESS == ret) ? "return SE_ERESUME" : "set run->user_data, return 0");
+                     (unsigned)run->exception_error_code,
+                     (run->exception_vector == SGX_PF_EXCEPTION_VECTOR) ? v_pfd : "(N/A)",
+                     (SGX_SUCCESS == ret) ? "return SE_ERESUME" : "user_data=ret, return 0");
 
             if(SGX_SUCCESS == ret)
             {
@@ -420,21 +515,26 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
         }
         else
         {
-            // if vDSO is enabled, return SE_EENTER directly
-            if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR)
-            {
+            /* AEX-Notify: kernel delivered AEX; URTS re-enters with SE_EENTER (see sgx_enclave_run) */
+            if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR) {
                 SE_TRACE(SE_TRACE_WARNING,
-                         "[urts vDSO] AEX-NOTIFY: #PF, returning SE_EENTER, fault_addr=0x%llx, err_code=0x%x\n",
+                         "[urts vDSO] AEX-NOTIFY: #PF → return SE_EENTER | leaf=%s(0x%x) %s "
+                         "enclaveId=0x%llx tcs=0x%llx fault=0x%llx vector=%s(%u) %s\n",
+                         vdso_enclu_leaf_name(run->function), (unsigned)run->function, v_ts,
+                         (unsigned long long)enclave->get_enclave_id(), (unsigned long long)run->tcs,
                          (unsigned long long)run->exception_addr,
-                         (unsigned int)run->exception_error_code);
-            }
-            else
-            {
+                         vdso_x86_vector_brief((unsigned)run->exception_vector),
+                         (unsigned)run->exception_vector, v_pfd);
+            } else {
                 SE_TRACE(SE_TRACE_DEBUG,
-                         "AEX-NOTIFY called, exception_addr=0x%llx, exception_error_code=0x%x, exception_vector=0x%x\n",
+                         "[urts vDSO] AEX-NOTIFY: ex → return SE_EENTER | leaf=%s(0x%x) %s "
+                         "enclaveId=0x%llx tcs=0x%llx fault/rip=0x%llx ex_vector=%s(%u) ex_err=0x%x (raw, non-#PF)\n",
+                         vdso_enclu_leaf_name(run->function), (unsigned)run->function, v_ts,
+                         (unsigned long long)enclave->get_enclave_id(), (unsigned long long)run->tcs,
                          (unsigned long long)run->exception_addr,
-                         (unsigned int)run->exception_error_code,
-                         (unsigned int)run->exception_vector);
+                         vdso_x86_vector_brief((unsigned)run->exception_vector),
+                         (unsigned)run->exception_vector,
+                         (unsigned)run->exception_error_code);
             }
             return SE_EENTER;
         }
