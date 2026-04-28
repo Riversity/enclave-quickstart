@@ -228,6 +228,15 @@ int EnclaveCreatorST::alloc_muse_page(sgx_enclave_id_t enclave_id, uint64_t rva,
     return SGX_SUCCESS;
 }
 
+int EnclaveCreatorST::alloc_muse_pages(sgx_enclave_id_t enclave_id, uint64_t rva, uint64_t size)
+{
+    UNUSED(enclave_id);
+    UNUSED(rva);
+    UNUSED(size);
+    se_trace(SE_TRACE_DEBUG, "Skip MUSE range allocation in sign tool mode.\n");
+    return SGX_SUCCESS;
+}
+
 int EnclaveCreatorST::init_enclave(sgx_enclave_id_t enclave_id, enclave_css_t *enclave_css, SGXLaunchToken *lc, le_prd_css_file_t *prd_css_file)
 {
     assert(m_ctx != NULL);

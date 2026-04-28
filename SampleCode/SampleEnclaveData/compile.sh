@@ -66,25 +66,51 @@ rebuild_parser_and_signtool() {
 }
 
 rerun_sample_app() {
-    step "source SDK env + rebuild and run SampleEnclaveData (SGX_DEBUG enclave + app symbols)"
+    local dur="${SAMPLE_APP_TIMEOUT:-1s}"
+    step "source SDK env + rebuild and run SampleEnclaveData (SGX_DEBUG enclave + app symbols; ./app: timeout -s INT ${dur}, SAMPLE_APP_TIMEOUT=0 disables)"
     (
         source_sdk_env
         cd "$SAMPLE_DIR"
         run make clean
         # Intel Sample Makefile uses SGX_DEBUG (not DEBUG): -O0 -g, HW_DEBUG/SIM_DEBUG signed image, App -DDEBUG.
         run bash -lc 'make SGX_DEBUG=1 SGX_PRERELEASE=0 >make_process.log 2>&1'
-        run bash -lc './app >app.log 2>&1'
+        if [ "$dur" = "0" ] || [ "$dur" = "off" ]; then
+            run bash -lc './app >app.log 2>&1'
+        else
+            set +e
+            run bash -lc "timeout -s INT ${dur} ./app >app.log 2>&1"
+            st=$?
+            set -e
+            if [ "$st" -eq 124 ]; then
+                step "app: timeout(124) after ${dur} (sent SIGINT; expected if app used to hang)"
+            elif [ "$st" -ne 0 ]; then
+                exit "$st"
+            fi
+        fi
     )
 }
 
 rerun_sample_app_notify() {
-    step "source SDK env + rebuild and run SampleEnclaveData (SGX_DEBUG enclave + app symbols)"
+    local dur="${SAMPLE_APP_TIMEOUT:-1s}"
+    step "source SDK env + rebuild and run SampleEnclaveData (SGX_DEBUG enclave + app symbols; log app_notify.log, timeout ${dur})"
     (
         source_sdk_env
         cd "$SAMPLE_DIR"
         run make clean
         run bash -lc 'make SGX_DEBUG=1 SGX_PRERELEASE=0 >make_process.log 2>&1'
-        run bash -lc './app >app_notify.log 2>&1'
+        if [ "$dur" = "0" ] || [ "$dur" = "off" ]; then
+            run bash -lc './app >app_notify.log 2>&1'
+        else
+            set +e
+            run bash -lc "timeout -s INT ${dur} ./app >app_notify.log 2>&1"
+            st=$?
+            set -e
+            if [ "$st" -eq 124 ]; then
+                step "app_notify: timeout(124) after ${dur} (SIGINT)"
+            elif [ "$st" -ne 0 ]; then
+                exit "$st"
+            fi
+        fi
     )
 }
 
@@ -97,14 +123,28 @@ check_urts_runtime_linking() {
     in_dir "$SAMPLE_DIR" ldd ./app
 }
 
-rebuild_trts() {
-    step "rebuild sdk/trts and copy libsgx_trts.a"
+rebuild_sgx_sections() {
+    step "rebuild sdk/section and copy libsgx_sections.a"
     (
         source_sdk_env
-        cd "$SGX_REPO/sdk/trts"
-        run make clean
-        run bash -lc 'make DEBUG=1 > trts.log'
-        run cp ../../build/linux/libsgx_trts.a "$SGX_SDK/lib64/libsgx_trts.a"
+        cd "$SGX_REPO"
+        run make -C sdk/section clean
+        run make -C sdk/section DEBUG=1
+        run cp build/linux/libsgx_sections.a "$SGX_SDK/lib64/libsgx_sections.a"
+    )
+}
+
+rebuild_trts() {
+    step "rebuild sdk/section + sdk/trts and copy libsgx_{sections,trts}.a"
+    (
+        source_sdk_env
+        cd "$SGX_REPO"
+        run make -C sdk/section clean
+        run make -C sdk/section DEBUG=1
+        run make -C sdk/trts clean
+        run bash -lc 'make -C sdk/trts DEBUG=1 > sdk/trts/trts.log'
+        run cp build/linux/libsgx_sections.a "$SGX_SDK/lib64/libsgx_sections.a"
+        run cp build/linux/libsgx_trts.a "$SGX_SDK/lib64/libsgx_trts.a"
     )
 }
 
@@ -165,7 +205,8 @@ Targets:
   rerun_sample_app        Rebuild with SGX_DEBUG=1 and run (logs: make_process.log/app.log)
   rebuild_trts_rerun_sample_app  rebuild_trts + rerun_sample_app + tail app.log
   check_urts_link         Collect LD_DEBUG and ldd outputs
-  rebuild_trts            Rebuild sdk/trts and copy libsgx_trts.a
+  rebuild_sgx_sections    Rebuild sdk/section and copy libsgx_sections.a
+  rebuild_trts            Rebuild sdk/section + sdk/trts and copy both .a files
   disable_aslr            echo 0 > /proc/sys/kernel/randomize_va_space
   kernel_rebuild_sgx_obj  Build arch/x86/kernel/cpu/sgx/encl.o
   kernel_install   olddefconfig + full kernel build + install update-grub
@@ -191,6 +232,7 @@ case "$target" in
     rerun_sample_app_notify) rerun_sample_app_notify;;
     check_urts_link) check_urts_runtime_linking ;;
     source_sdk_env) source_sdk_env;;
+    rebuild_sgx_sections) rebuild_sgx_sections ;;
     rebuild_trts) rebuild_trts ;;
     disable_aslr) disable_aslr ;;
     kernel_rebuild_sgx_obj) kernel_rebuild_sgx_obj ;;

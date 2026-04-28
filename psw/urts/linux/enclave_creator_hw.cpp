@@ -246,10 +246,16 @@ int EnclaveCreatorHW::alloc_muse_pages(sgx_enclave_id_t enclave_id, uint64_t rva
     assert((size & ((1 << SE_PAGE_SHIFT) - 1)) == 0);
 
     uint32_t enclave_error = ENCLAVE_ERROR_SUCCESS;
+    /*
+     * MUSE pages are committed lazily via EACCEPTCOPY in the trusted PF handler.
+     * We allocate them as plain RW here; if a region needs RX, the trusted side
+     * (sgx_pf_eacceptcopy_from_enclave_ptr) issues sgx_mm_modify_permissions to
+     * promote it to RX after the page content has been verified and accepted.
+     */
     uint32_t alloc_ret = enclave_alloc((void *)(enclave_id + rva),
                                        (size_t)size,
                                        (uint32_t)ENCLAVE_PAGE_REG,
-                                       (uint32_t)ENCLAVE_EMA_COMMIT_ON_DEMAND | ENCLAVE_EMA_MUSE_INTERNAL,
+                                       (uint32_t)ENCLAVE_EMA_COMMIT_ON_DEMAND,
                                        &enclave_error);
     if (alloc_ret != ENCLAVE_ERROR_SUCCESS)
     {

@@ -56,6 +56,9 @@ KB_SIZE = 1024
 ENCLAVE_INFO_SIZE = 8 * 7 + 2 * 4
 INFO_FMT = 'QQQIIQQQQ'
 ENCLAVES_ADDR = {}
+# GDB 15+: iterating gdb.breakpoints() and reading bp.location can abort GDB when the
+# underlying location is NULL (C++ std::string(nullptr) in the Python binding).
+_sgx_gdb_plugin_breakpoints_installed = False
 
 # The following definitions should strictly align with the struct of
 # tcs_t
@@ -526,6 +529,8 @@ def is_bp_in_urts():
     try:
         ip = gdb.parse_and_eval("$pc")
         solib_name = gdb.solib_name(int(str(ip).split()[0], 16))
+        if solib_name is None:
+            return True
         if(re.match('libsgx_urts.so[.0-9]*', os.path.basename(solib_name)) == None and solib_name.find("libsgx_urts_sim.so") == -1 and solib_name.find("libsgx_aesm_service.so") == -1):
             return False
         else:
@@ -692,17 +697,10 @@ class GetTCSBreakpoint(gdb.Breakpoint):
         return False
 
 def sgx_debugger_init():
+    global SIZE, _sgx_gdb_plugin_breakpoints_installed
     print ("detect urts is loaded, initializing")
-    global SIZE
     SIZE = gdb.parse_and_eval("sizeof(long)")
-    inited = 0
-    bps = gdb.breakpoints()
-    if None != bps:
-        for bp in bps:
-            if bp.location == "sgx_debug_load_state_add_element":
-                inited = 1
-                break
-    if inited == 0:
+    if not _sgx_gdb_plugin_breakpoints_installed:
         detach_enclaves()
         gdb.execute("source gdb_sgx_cmd", False, True)
         UpdateOcallFrame()
@@ -710,6 +708,7 @@ def sgx_debugger_init():
         UnloadEventBreakpoint()
         GetTCSBreakpoint()
         gdb.events.exited.connect(exit_handler)
+        _sgx_gdb_plugin_breakpoints_installed = True
     init_enclaves_debug()
 
 
@@ -720,11 +719,21 @@ def exit_handler(event):
     ENCLAVES_ADDR.clear()
 
 def newobj_handler(event):
-    solib_name = os.path.basename(event.new_objfile.filename)
+    try:
+        obj = getattr(event, "new_objfile", None)
+        if obj is None:
+            return
+        fn = getattr(obj, "filename", None) or getattr(obj, "name", None) or ""
+        if not fn:
+            return
+        solib_name = os.path.basename(fn)
+    except Exception:
+        return
     if re.match('libsgx_urts.so[.0-9]*', solib_name) or solib_name == 'libsgx_urts_sim.so' or solib_name == 'libsgx_aesm_service.so':
         sgx_debugger_init()
     return
 
-if __name__ == "__main__":
+if not globals().get("_SGX_GDB_MAIN_REGISTERED"):
+    globals()["_SGX_GDB_MAIN_REGISTERED"] = True
     gdb.events.new_objfile.connect(newobj_handler)
     sgx_emmt.init_emmt()

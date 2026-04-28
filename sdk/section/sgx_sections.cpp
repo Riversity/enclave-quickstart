@@ -18,6 +18,11 @@ const uint8_t __attribute__((section(SGX_HASH_SEC_NAME))) sgx_hash_sec_buf[SGX_H
 
 extern "C" int printf(const char *fmt, ...);
 
+/* Provided by libsgx_trts (sdk/trts/ema_rt.c).  Thin wrapper that OCALLs into
+ * urts -> enclave_modify; bypasses the trusted EMM EMA tree which does not
+ * track urts-allocated MUSE pages. */
+extern "C" int sgx_mm_modify_ocall(size_t addr, size_t size, int flags_from, int flags_to);
+
 const uint8_t* get_hash_sec_ptr()
 {
     return sgx_hash_sec_buf;
@@ -301,10 +306,22 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
             return ret;
         }
 
+        /*
+         * EACCEPTCOPY semantics (SDM Vol3 41.5.4):
+         *   EPCM[addr].{R,W,X} <- SECINFO.FLAGS.{R,W,X}
+         *   EPCM[addr].PENDING <- 0
+         * The SECINFO directly sets the final EPCM permissions, so we feed in
+         * the page's target perms derived from the hash entry (e.g. R|X for
+         * .sgx_muse code) — no intermediate RW commit needed.  The user-space
+         * PTE was bumped to RWX in ElfParser::set_memory_protection() so that
+         *  - the dest is writable (EACCEPTCOPY requirement), and
+         *  - the original instruction fetch resumes after we return.
+         */
+        const uint64_t target_mem_attr = page_sec_info_flags & SI_MASK_MEM_ATTRIBUTE;
+
         SE_DECLSPEC_ALIGN(sizeof(sec_info_t)) sec_info_t sec_info;
         memset(&sec_info, 0, sizeof(sec_info));
-        /* Final REG page perms from hash; OR PENDING to accept the EAUG’d slot (see mm_vrd accept_pending_pages). */
-        sec_info.flags = (si_flags_t)(page_sec_info_flags);
+        sec_info.flags = (si_flags_t)page_sec_info_flags;
 
         const size_t src = (size_t)(src_base + page_off);
 
@@ -317,12 +334,44 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
         }
 
         int ret_eaccept = do_eacceptcopy(&sec_info, (size_t)(page_va_4k + g_enclave_base), src);
-        // int ret_eaccept = do_eaccept(&sec_info, (size_t)(page_va_4k + g_enclave_base));
         printf("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, sec_info.flags 0x%lx, ret: %d\n",
                page_va_4k, (void*)src, sec_info.flags, ret_eaccept);
         if (ret_eaccept != 0)
         {
             return SGX_ERROR_UNEXPECTED;
+        }
+
+        /*
+         * Sync the user-space PTE / kernel page tracking with the now-final
+         * EPCM permissions for RX MUSE pages.  We use sgx_mm_modify_ocall
+         * (a thin OCALL into urts->enclave_modify) instead of
+         * sgx_mm_modify_permissions because MUSE pages are not registered in
+         * the trusted EMM g_user_ema_root (they were alloc'd by urts, not by
+         * sgx_mm_alloc), so the EMM-level API would EINVAL on search_ema_range.
+         * EPCM was already set to R|X by EACCEPTCOPY above; this OCALL just
+         * narrows the user-space PTE from RWX (set in set_memory_protection)
+         * down to RX so that subsequent writes from outside the enclave fault.
+         */
+        if (target_mem_attr == (uint64_t)(SI_FLAG_R | SI_FLAG_X))
+        {
+            const int from_flags = (int)(SGX_EMA_PAGE_TYPE_REG |
+                                         SGX_EMA_PROT_READ |
+                                         SGX_EMA_PROT_WRITE |
+                                         SGX_EMA_PROT_EXEC);
+            const int to_flags   = (int)(SGX_EMA_PAGE_TYPE_REG |
+                                         SGX_EMA_PROT_READ |
+                                         SGX_EMA_PROT_EXEC);
+            int mod_ret = sgx_mm_modify_ocall(
+                (size_t)(page_va_4k + g_enclave_base),
+                MUSE_PAGE_SIZE,
+                from_flags,
+                to_flags);
+            printf("[<sgx_sections.cpp>]sgx_mm_modify_ocall(page_va=0x%lx, RWX->RX) ret: %d\n",
+                   (page_va_4k + g_enclave_base), mod_ret);
+            /* Non-fatal: EPCM is already R|X from EACCEPTCOPY; this OCALL
+             * is a best-effort PTE/kernel-tracking sync.  Don't fail the
+             * fault handler if it returns non-zero. */
+            // (void)mod_ret;
         }
         // if (do_eacceptcopy(&sec_info, (size_t)page_va_4k, src) != 0)
         // {

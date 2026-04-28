@@ -73,6 +73,9 @@ OBJS      := $(sort $(OBJS))
 LIBTRTS = libsgx_trts.a
 LIBSGX_MM_PATH = $(LINUX_EXTERNAL_DIR)/sgx-emm
 LIBSGX_MM = libsgx_mm.a
+LIBSGX_SECTIONS_PATH = $(LINUX_SDK_DIR)/section
+LIBSGX_SECTIONS = $(LIBSGX_SECTIONS_PATH)/libsgx_sections.a
+LIBSGX_SECTIONS_OBJS_DIR = $(BUILD_DIR)/.libsgx_sections
 LIBOSSLFIPS = libsgx_ossl_fips.a
 
 .PHONY: all
@@ -82,12 +85,21 @@ all: $(LIBTRTS) $(LIBOSSLFIPS) | $(BUILD_DIR)
 $(LIBSGX_MM):
 	$(MAKE) -C $(LIBSGX_MM_PATH)
 
-$(LIBTRTS): $(OBJS) $(LIBSGX_MM)
+$(LIBSGX_SECTIONS): $(LIBSGX_SECTIONS_PATH)/sgx_sections.cpp \
+                    $(LIBSGX_SECTIONS_PATH)/Makefile \
+                    $(COMMON_DIR)/inc/sgx_sections.h
+	$(MAKE) -C $(LIBSGX_SECTIONS_PATH)
+
+$(LIBTRTS): $(OBJS) $(LIBSGX_MM) $(LIBSGX_SECTIONS) | $(BUILD_DIR)
 	$(AR) rsD $@ $(OBJS) 
 	$(MKDIR) $(BUILD_DIR)/.libsgx_mm
 	$(RM) $(BUILD_DIR)/.libsgx_mm/* && cd $(BUILD_DIR)/.libsgx_mm && $(AR) x $(LIBSGX_MM_PATH)/libsgx_mm.a
 	$(AR) rsD $@ $(BUILD_DIR)/.libsgx_mm/*.o
 	@$(RM) -rf $(BUILD_DIR)/.libsgx_mm
+	$(MKDIR) $(LIBSGX_SECTIONS_OBJS_DIR)
+	$(RM) $(LIBSGX_SECTIONS_OBJS_DIR)/* && cd $(LIBSGX_SECTIONS_OBJS_DIR) && $(AR) x $(LIBSGX_SECTIONS)
+	$(AR) rsD $@ $(LIBSGX_SECTIONS_OBJS_DIR)/*.o
+	@$(RM) -rf $(LIBSGX_SECTIONS_OBJS_DIR)
 
 $(LIBOSSLFIPS): $(OSSL_FIPS_OBJ)
 	$(AR) rsD $@ $(OSSL_FIPS_OBJ)
@@ -109,6 +121,7 @@ $(BUILD_DIR):
 clean:
 	@$(RM) $(OBJS) $(OSSL_FIPS_OBJ) $(LIBTRTS) $(BUILD_DIR)/$(LIBTRTS) $(BUILD_DIR)/$(LIBOSSLFIPS)
 	@$(MAKE) -C $(LIBSGX_MM_PATH) clean
+	@$(MAKE) -C $(LIBSGX_SECTIONS_PATH) clean
 
 .PHONY: rebuild
 rebuild:

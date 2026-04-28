@@ -130,7 +130,7 @@ uint64_t CLoader::get_elrange_size() const
     return m_elrange_size;
 }
 
-const std::vector<std::pair<uint64_t, uint64_t>>& CLoader::get_muse_ranges() const
+const std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& CLoader::get_muse_ranges() const
 {
     return m_parser.get_muse_sections_ranges();
 }
@@ -361,14 +361,12 @@ int CLoader::build_partial_page(const uint64_t rva, const uint64_t size, const v
 int CLoader::build_muse_pages()
 {
     int ret = SGX_SUCCESS;
-    const std::vector<std::pair<uint64_t, uint64_t>>& muse_ranges = get_muse_ranges();
+    const auto& muse_ranges = get_muse_ranges();
 
-    for (std::vector<std::pair<uint64_t, uint64_t>>::const_iterator it = muse_ranges.begin();
-         it != muse_ranges.end();
-         ++it)
+    for (auto it = muse_ranges.begin(); it != muse_ranges.end(); ++it)
     {
-        const uint64_t range_start = it->first;
-        const uint64_t range_end = it->second;
+        const uint64_t range_start = std::get<0>(*it);
+        const uint64_t range_end = std::get<1>(*it);
         const uint64_t rva = TRIM_TO_PAGE(range_start);
         const uint64_t size = ROUND_TO(range_end - rva, SE_PAGE_SIZE);
 
@@ -1149,38 +1147,12 @@ int CLoader::set_memory_protection()
     {
         return ret;
     }
-    const std::vector<std::pair<uint64_t, uint64_t>>& muse_ranges = get_muse_ranges();
-    for (std::vector<std::pair<uint64_t, uint64_t>>::const_iterator it = muse_ranges.begin();
-         it != muse_ranges.end();
-         ++it)
-    {
-        const uint64_t range_start = it->first;
-        const uint64_t range_end = it->second;
-        const uint64_t rva = TRIM_TO_PAGE(range_start);
-        const uint64_t size = ROUND_TO(range_end - rva, SE_PAGE_SIZE);
-
-        if (size == 0)
-        {
-            continue;
-        }
-
-        ret = mprotect(GET_PTR(void, m_start_addr, rva), (size_t)size, PROT_READ | PROT_WRITE);
-        if (ret != 0)
-        {
-            SE_TRACE(SE_TRACE_WARNING,
-                     "[cjh] mprotect MUSE range RW failed: rva=0x%llx, size=0x%llx, errno=%d\n",
-                     (unsigned long long)rva,
-                     (unsigned long long)size,
-                     errno);
-            return SGX_ERROR_UNEXPECTED;
-        }
-        SE_TRACE(SE_TRACE_DEBUG,
-                 "[cjh] MUSE range kept RW for EACCEPTCOPY: rva=0x%llx, size=0x%llx\n",
-                 (unsigned long long)rva,
-                 (unsigned long long)size);
-    }
+    /*
+     * MUSE-range mprotect override (RX -> RWX so EACCEPTCOPY can write while
+     * leaving X for the original instruction-fetch faulting access) is now
+     * handled inside ElfParser::set_memory_protection().
+     */
     return SGX_SUCCESS;
-
 }
 
 int CLoader::set_context_protection(layout_t *layout_start, layout_t *layout_end, uint64_t delta)

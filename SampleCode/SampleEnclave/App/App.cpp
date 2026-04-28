@@ -201,12 +201,12 @@ int SGX_CDECL main(int argc, char *argv[])
 
     sgx_status_t status = SGX_SUCCESS;
     printf("[DBG][H3] before register_pf_exception_handler (ECALL)\n");
-    status = register_pf_exception_handler(global_eid);
+    sgx_muse_trusted_register_pf_exception_handler(global_eid, &status);
     printf("[DBG][H3] register_pf_exception_handler returned %#x\n", status);
     if (status != SGX_SUCCESS)
     {
         printf("register_pf_exception_handler returned %#x\n", status);
-        print_error_message(status);
+        // print_error_message(status);
         return -1;
     }
     {

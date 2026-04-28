@@ -66,24 +66,51 @@ rebuild_parser_and_signtool() {
 }
 
 rerun_sample_app() {
-    step "source SDK env + rebuild and run SampleEnclave"
+    local dur="${SAMPLE_APP_TIMEOUT:-1s}"
+    step "source SDK env + rebuild and run SampleEnclave (SGX_DEBUG enclave + app symbols; ./app: timeout -s INT ${dur}, SAMPLE_APP_TIMEOUT=0 disables)"
     (
         source_sdk_env
         cd "$SAMPLE_DIR"
         run make clean
-        run bash -lc 'make DEBUG=1 >make_process.log 2>&1'
-        run bash -lc './app >app.log 2>&1'
+        # Intel Sample Makefile uses SGX_DEBUG (not DEBUG): -O0 -g, HW_DEBUG/SIM_DEBUG signed image, App -DDEBUG.
+        run bash -lc 'make SGX_DEBUG=1 SGX_PRERELEASE=0 >make_process.log 2>&1'
+        if [ "$dur" = "0" ] || [ "$dur" = "off" ]; then
+            run bash -lc './app >app.log 2>&1'
+        else
+            set +e
+            run bash -lc "timeout -s INT ${dur} ./app >app.log 2>&1"
+            st=$?
+            set -e
+            if [ "$st" -eq 124 ]; then
+                step "app: timeout(124) after ${dur} (sent SIGINT; expected if app used to hang)"
+            elif [ "$st" -ne 0 ]; then
+                exit "$st"
+            fi
+        fi
     )
 }
 
 rerun_sample_app_notify() {
-    step "source SDK env + rebuild and run SampleEnclave"
+    local dur="${SAMPLE_APP_TIMEOUT:-1s}"
+    step "source SDK env + rebuild and run SampleEnclave (SGX_DEBUG enclave + app symbols; log app_notify.log, timeout ${dur})"
     (
         source_sdk_env
         cd "$SAMPLE_DIR"
         run make clean
-        run bash -lc 'make DEBUG=1 >make_process.log 2>&1'
-        run bash -lc './app >app_notify.log 2>&1'
+        run bash -lc 'make SGX_DEBUG=1 SGX_PRERELEASE=0 >make_process.log 2>&1'
+        if [ "$dur" = "0" ] || [ "$dur" = "off" ]; then
+            run bash -lc './app >app_notify.log 2>&1'
+        else
+            set +e
+            run bash -lc "timeout -s INT ${dur} ./app >app_notify.log 2>&1"
+            st=$?
+            set -e
+            if [ "$st" -eq 124 ]; then
+                step "app_notify: timeout(124) after ${dur} (SIGINT)"
+            elif [ "$st" -ne 0 ]; then
+                exit "$st"
+            fi
+        fi
     )
 }
 
@@ -153,7 +180,7 @@ Targets:
   rebuild_urts_linux      Rebuild psw/urts/linux and copy libsgx_urts.so
   rebuild_enclave_common  Rebuild psw/enclave_common and copy lib to sgxsdk (sdk_libs: .a + .so*)
   rebuild_parser_signtool Rebuild psw/urts/parser and sdk/sign_tool/SignTool
-  rerun_sample_app        Rebuild SampleEnclave app and run (logs: make_process.log/app.log)
+  rerun_sample_app        Rebuild with SGX_DEBUG=1 and run (logs: make_process.log/app.log)
   check_urts_link         Collect LD_DEBUG and ldd outputs
   rebuild_trts            Rebuild sdk/trts and copy libsgx_trts.a
   disable_aslr            echo 0 > /proc/sys/kernel/randomize_va_space

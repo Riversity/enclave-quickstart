@@ -13,6 +13,7 @@ and when it is undefined.
 
 from __future__ import print_function
 
+import os
 import re
 import gdb
 import struct
@@ -1008,15 +1009,33 @@ _libcxx_printer_name = "libcxx_pretty_printer"
 # These are called for every binary object file, which could be thousands in
 # certain pathological cases. Limit our pretty printers to the progspace.
 def _register_libcxx_printers(event):
-    progspace = event.new_objfile.progspace
+    # GDB 14/15: register_pretty_printer on some Intel SGX solibs can abort GDB
+    # (std::logic_error: basic_string: construction from null).
+    global _libcpp_big_endian
+    try:
+        obj = getattr(event, "new_objfile", None)
+        if obj is None:
+            return
+        fn = getattr(obj, "filename", None) or getattr(obj, "name", None) or ""
+        base = os.path.basename(fn) if fn else ""
+        if base.startswith("libsgx_") and base.endswith(".so"):
+            return
+        progspace = getattr(obj, "progspace", None)
+        if progspace is None:
+            return
+        endian_out = gdb.execute("show endian", to_string=True)
+        if endian_out is None:
+            endian_out = ""
+        _libcpp_big_endian = "big endian" in endian_out
+    except Exception as exc:
+        print("sgx-gdb: skipping libc++ printers for this objfile (%s)" % exc)
+        return
+
     # It would be ideal to get the endianness at print time, but
     # gdb.execute clears gdb's internal wrap buffer, removing any values
     # already generated as part of a larger data structure, and there is
     # no python api to get the endianness. Mixed-endianness debugging
     # rare enough that this workaround should be adequate.
-    _libcpp_big_endian = "big endian" in gdb.execute("show endian",
-                                                     to_string=True)
-
     if not getattr(progspace, _libcxx_printer_name, False):
         print("Loading libc++ pretty-printers.")
         gdb.printing.register_pretty_printer(

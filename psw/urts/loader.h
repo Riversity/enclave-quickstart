@@ -35,6 +35,8 @@
 
 #include "se_wrapper.h"
 #include "arch.h"
+#include <tuple>
+#include <vector>
 #include "enclave.h"
 #include "enclave_creator.h"
 #include "section_info.h"
@@ -64,7 +66,7 @@ public:
     const void* get_start_addr() const;
     uint64_t get_elrange_start_addr() const;
     uint64_t get_elrange_size() const;
-    const std::vector<std::pair<uint64_t, uint64_t>>& get_muse_ranges() const;
+    const std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& get_muse_ranges() const;
     const secs_t& get_secs() const;
     const std::vector<std::pair<tcs_t *, bool>>& get_tcs_list() const;
     void* get_symbol_address(const char* const sym);

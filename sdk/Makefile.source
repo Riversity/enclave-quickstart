@@ -198,7 +198,7 @@ ec_dh_lib:
 #  Other trusted libraries
 # ---------------------------------------------------
 .PHONY: trts
-trts:
+trts: sgx_sections
 	$(MAKE) -C trts/
 
 .PHONY: tcrypto

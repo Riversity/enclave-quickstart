@@ -35,6 +35,7 @@
 #include "global_data.h"
 #include "metadata.h"
 #include <cstdint>
+#include <cerrno>
 #include <sys/mman.h>
 #include <vector>
 #include <tuple>
@@ -90,7 +91,7 @@ const std::vector<std::string>& get_muse_interval_section_blacklist()
 }
 
 void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
-                                std::vector<std::pair<uint64_t, uint64_t>>& ranges)
+                                std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges)
 {
     ranges.clear();
 
@@ -102,9 +103,19 @@ void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
 
         uint64_t sec_start = shdr->sh_addr;
         uint64_t sec_end = sec_start + shdr->sh_size;
-        ranges.push_back(std::make_pair(sec_start, sec_end));
-        se_trace(SE_TRACE_DEBUG, "muse interval %s cached: rva=[0x%lx, 0x%lx)\n",
-                 section_name.c_str(), sec_start, sec_end);
+
+        // Convert ELF SHF_* flags to SGX SI_FLAGS_*. MUSE sections are always
+        // mapped as REG; readable by definition; W/X follow sh_flags. The loader
+        // uses these to decide RX promotion after EACCEPTCOPY.
+        uint32_t si_flags = (uint32_t)(SI_FLAG_REG | SI_FLAG_R);
+        if (shdr->sh_flags & SHF_WRITE)
+            si_flags |= (uint32_t)SI_FLAG_W;
+        if (shdr->sh_flags & SHF_EXECINSTR)
+            si_flags |= (uint32_t)SI_FLAG_X;
+
+        ranges.push_back(std::make_tuple(sec_start, sec_end, si_flags));
+        se_trace(SE_TRACE_DEBUG, "muse interval %s cached: rva=[0x%lx, 0x%lx) si_flags=0x%x\n",
+                 section_name.c_str(), sec_start, sec_end, si_flags);
     }
 }
 
@@ -983,8 +994,8 @@ bool ElfParser::is_in_muse_interval(uint64_t page_start) const
     
     // White-list policy: only pages that overlap a cached interval are treated as MUSE pages.
     for (const auto& r : m_muse_sections_ranges) {
-        uint64_t sec_start = r.first;
-        uint64_t sec_end = r.second;
+        uint64_t sec_start = std::get<0>(r);
+        uint64_t sec_end = std::get<1>(r);
         if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
             SE_TRACE(SE_TRACE_DEBUG, "muse whitelist hit: page %x in cached muse interval [0x%lx, 0x%lx)",
                      page_start, sec_start, sec_end);
@@ -1292,6 +1303,57 @@ bool ElfParser::set_memory_protection(uint64_t enclave_base_addr)
                 return false;
            }
        }
+    }
+
+    /*
+     * Post-pass: for each MUSE section range whose target permission is RX
+     * (e.g. .sgx_muse code), override the user-space mapping to RWX.
+     *
+     * Why RWX:
+     *  - Pages in the MUSE range are EAUG'd lazily; EACCEPTCOPY in the trusted
+     *    PF handler needs the user-space PTE to be writable so that the page
+     *    contents can be copied in.
+     *  - The same page must remain executable afterwards because the original
+     *    faulting access was an instruction fetch.
+     *  - Keeping W in the PTE is safe: EPCM is the actual access-control
+     *    authority inside the enclave, and trts will narrow EPCM to the final
+     *    permissions (R|X) via EACCEPTCOPY / sgx_mm_modify_ocall before the
+     *    page becomes addressable to enclave code.
+     *
+     * Non-RX MUSE ranges (e.g. RW data) are left as the section/segment loops
+     * already set them.
+     */
+    for (const auto& r : m_muse_sections_ranges)
+    {
+        const uint64_t sec_start = std::get<0>(r);
+        const uint64_t sec_end = std::get<1>(r);
+        const uint32_t si_flags = std::get<2>(r);
+        const uint32_t mem_attr = si_flags & SI_MASK_MEM_ATTRIBUTE;
+
+        if (mem_attr != (uint32_t)(SI_FLAG_R | SI_FLAG_X))
+            continue;
+
+        const uint64_t aligned_rva = TRIM_TO_PAGE(sec_start) + enclave_base_addr;
+        const uint64_t aligned_end = ROUND_TO_PAGE(sec_end) + enclave_base_addr;
+        if (aligned_end <= aligned_rva)
+            continue;
+
+        const size_t override_len = (size_t)(aligned_end - aligned_rva);
+        if (mprotect((void*)aligned_rva, override_len,
+                     PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
+        {
+            SE_TRACE(SE_TRACE_WARNING,
+                     "[muse] mprotect RWX override failed: rva=0x%lx size=0x%lx errno=%d\n",
+                     (unsigned long)aligned_rva,
+                     (unsigned long)override_len,
+                     errno);
+            return false;
+        }
+        SE_TRACE(SE_TRACE_DEBUG,
+                 "[muse] RX section overridden to RWX: rva=0x%lx size=0x%lx si_flags=0x%x\n",
+                 (unsigned long)aligned_rva,
+                 (unsigned long)override_len,
+                 si_flags);
     }
     return true;
 }

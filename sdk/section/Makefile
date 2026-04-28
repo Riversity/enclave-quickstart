@@ -48,14 +48,17 @@ all: $(LIBSECTION) | $(BUILD_DIR)
 	@$(CP) $^ $|
 
 $(LIBSECTION): $(OBJ)
-	$(AR) rcs $@ $^
+	$(AR) rsD $@ $^
 
 $(OBJ): %.o: %.cpp
 	$(CXX) -c $(CXXFLAGS) $(CPPFLAGS) $< -o $@
 
+$(BUILD_DIR):
+	@$(MKDIR) $@
+
 .PHONY: clean
 clean:
-	@$(RM) *.o *.a
+	@$(RM) *.o *.a $(BUILD_DIR)/$(LIBSECTION)
 
 .PHONY: rebuild
 rebuild: 

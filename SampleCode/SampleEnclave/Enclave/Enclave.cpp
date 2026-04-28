@@ -44,14 +44,22 @@
 // keep sgx_hash_sec_buf referenced to avoid being optimized out
 volatile const uint8_t* keep = get_hash_sec_ptr();
 
+__attribute__((section(".sgx_muse")))
+int addfunc(int a, int b)
+{
+    return a + b;
+}
+
 __attribute__((section(".sgx_core")))
 sgx_status_t ecall_main(void)
 {
     printf("[enclave] ecall_main: entered\n");
+    int a=1, b=2;
+    int c = addfunc(a, b);
+    printf("[enclave] ecall_main: c = %d\n", c);
     return SGX_SUCCESS;
 }
 
-__attribute__((section(".sgx_muse")))
 int printf(const char* fmt, ...)
 {
     char buf[BUFSIZ] = { '\0' };

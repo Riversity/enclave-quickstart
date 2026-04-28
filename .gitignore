@@ -77,3 +77,38 @@ newsdk
 *.dump
 
 *ignore*
+
+# ---- local-only working artifacts (added 2026-04-28) ----
+
+# IDE / editor metadata
+.cursor/
+.vscode/
+
+# clangd / build-system generated index
+compile_commands.json
+
+# disassembly / object dump variants not covered by *.dump
+*.sump
+*.ump
+**/dump.txt
+
+# personal working notes / scratch docs (not part of the project doc set)
+/debug.md
+/plan.md
+/signmage_logic.md
+/sdk/sign_tool/SignTool/todo.md
+SampleCode/**/note.md
+
+# internal analysis reports
+/report/
+
+# rerun / capture session outputs and helper scripts
+SampleCode/**/log_version1/
+SampleCode/**/rerun_capture_*/
+SampleCode/**/capture_rerun_*.sh
+SampleCode/**/*.png
+
+# ad-hoc test scratch at repo root
+/test_file.bin
+/test_write
+/test_write.cpp

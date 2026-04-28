@@ -100,7 +100,7 @@ public:
     // [cjh addition] Get the ranges (RVA start, RVA end) to be validated.
     void build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>& ranges);
     const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const { return m_valid_ranges; }
-    const std::vector<std::pair<uint64_t, uint64_t>>& get_muse_sections_ranges() const { return m_muse_sections_ranges; }
+    const std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& get_muse_sections_ranges() const { return m_muse_sections_ranges; }
     bool is_in_muse_interval(uint64_t page_start) const;
 
     // [cjh addition] customized sections (like hash, core)
@@ -147,7 +147,8 @@ private:
     bin_fmt_t              m_bin_fmt;
     std::vector<Section *> m_sections; /* now is muse by default */
     std::vector<std::pair<uint64_t, uint64_t>> m_valid_ranges; // validate ranges
-    std::vector<std::pair<uint64_t, uint64_t>> m_muse_sections_ranges; // cached whitelist section RVA ranges
+    // <start_rva, end_rva, si_flags>: si_flags derived from ELF section sh_flags (REG | R [|W] [|X])
+    std::vector<std::tuple<uint64_t, uint64_t, uint32_t>> m_muse_sections_ranges;
     const Section*         m_tls_section;
     const Section*         m_core_section; /* DEPRECATED */
     const Section*         m_hash_section;

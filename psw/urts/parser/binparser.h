@@ -41,6 +41,7 @@
 #include <stdint.h>
 #include <vector>
 #include <string>
+#include <tuple>
 
 #define ENCLAVE_MAX_SIZE_32 UINT32_MAX
 #define ENCLAVE_MAX_SIZE_64 UINT64_MAX
@@ -96,7 +97,9 @@ public:
     virtual const Section * get_hash_section() const = 0;
     virtual bool is_in_muse_interval(uint64_t page_start) const = 0;
     virtual const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const = 0;
-    virtual const std::vector<std::pair<uint64_t, uint64_t>>& get_muse_sections_ranges() const = 0;
+    // <start_rva, end_rva, si_flags> where si_flags is derived from the section's ELF flags
+    // (REG | R [| W] [| X]); used by loader to drive permission-aware MUSE alloc/modify.
+    virtual const std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& get_muse_sections_ranges() const = 0;
 
     // Get the TLS section
     virtual const Section* get_tls_section() const = 0;
