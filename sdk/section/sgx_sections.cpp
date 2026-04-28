@@ -261,7 +261,7 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
         SE_DECLSPEC_ALIGN(sizeof(sec_info_t)) sec_info_t sec_info;
         memset(&sec_info, 0, sizeof(sec_info));
         /* Final REG page perms from hash; OR PENDING to accept the EAUG’d slot (see mm_vrd accept_pending_pages). */
-        sec_info.flags = (si_flags_t)(page_sec_info_flags | SI_FLAG_PENDING);
+        sec_info.flags = (si_flags_t)(page_sec_info_flags);
 
         const size_t src = (size_t)(src_base + page_off);
         if (do_eacceptcopy(&sec_info, (size_t)page_va_4k, src) != 0)
@@ -272,7 +272,6 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
     return SGX_SUCCESS;
 }
 
-#ifndef SGX_PF_HANDLER_IN_ENCLAVE
 #include "sgx_trts_exception.h"
 
 static int pf_exception_handler(sgx_exception_info_t* info)
@@ -311,9 +310,8 @@ sgx_status_t sgx_muse_trusted_register_pf_exception_handler(void)
     return SGX_SUCCESS;
 }
 
-extern "C" void register_pf_exception_handler(void)
+void register_pf_exception_handler(void)
 {
     (void)sgx_muse_trusted_register_pf_exception_handler();
 }
-#endif /* !SGX_PF_HANDLER_IN_ENCLAVE — SampleEnclaveData Makefile 定义该宏，PF 在 Enclave/Enclave.cpp */
 

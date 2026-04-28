@@ -94,7 +94,7 @@ sgx_status_t sgx_hash_derive_page_va_hash(
     uint64_t page_va,
     uint32_t page_shift,
     uint8_t* hash,
-    uint64_t* sec_info_flags);
+    const muse_page_hash_t** out_entry);
 
 /*
  * Verify that the page content in shared enclave_ptr matches the hash section
@@ -108,7 +108,7 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint64_t s
 
 /*
  * Register enclave_ptr page-fault VEH (hash / EACCEPTCOPY).
- * 默认在 sdk/section/sgx_sections.cpp；SampleEnclaveData 在 Enclave/Enclave.cpp 实现（编译 sgx_sections 时 -DSGX_PF_HANDLER_IN_ENCLAVE）。
+ * Implemented by libsgx_sections.a and pulled into trts.
  */
 sgx_status_t sgx_muse_trusted_register_pf_exception_handler(void);
 
