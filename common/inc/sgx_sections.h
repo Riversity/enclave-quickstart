@@ -14,7 +14,7 @@ extern "C" {
 #define SGX_MUSE_SEC_NAME      ".sgx_muse"
 #define SGX_HASH_SEC_NAME      ".sgx_hash"
 
-#define SGX_HASH_SEC_SIZE (1<<20) // hash for 32KB memory
+#define SGX_HASH_SEC_SIZE (1<<15) // hash for 32KB memory
 #define SGX_HASH_PAGE_SHIFT_MIN 12
 #define SGX_HASH_PAGE_SHIFT_MAX 31
 #define SGX_HASH_PAGE_SHIFT_DEFAULT SGX_HASH_PAGE_SHIFT_MIN
@@ -104,7 +104,7 @@ sgx_status_t sgx_hash_derive_page_va_hash(
  * page_shift follows genhash -k semantics (2^k bytes), default k=12.
  */
 sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page_shift);
-sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint64_t sec_info_flags, uint32_t page_shift);
+// sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr_ex(uint64_t page_va, uint64_t sec_info_flags, uint32_t page_shift);
 
 /*
  * Register enclave_ptr page-fault VEH (hash / EACCEPTCOPY).
