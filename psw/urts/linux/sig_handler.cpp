@@ -183,7 +183,7 @@ static void vdso_urts_time_str(char *out, size_t olen)
     (void)snprintf(out, olen, "monotonic_ts=%ld.%09ld", (long)ts.tv_sec, ts.tv_nsec);
 }
 
-static const uint32_t DEFAULT_PF_PAGE_SHIFT = 12;
+static const uint32_t DEFAULT_PF_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_DEFAULT;
 static const uint32_t MIN_PF_PAGE_SHIFT = 12;
 static const uint32_t MAX_PF_PAGE_SHIFT = 31;
 

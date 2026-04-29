@@ -372,6 +372,7 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
                 const uint64_t ov_e = (s_end < page_start + hash_unit_size_u64)
                                          ? s_end : (page_start + hash_unit_size_u64);
                 const uint64_t seg_len = ov_e - ov_s;
+                std::fill(page_buf.begin(), page_buf.begin() + (ov_s - page_start), 0);
                 memcpy(page_buf.data() + (ov_s - page_start),
                        reinterpret_cast<const uint8_t*>(s->raw_data()) + (ov_s - s_rva),
                        (size_t)seg_len);

@@ -1,5 +1,11 @@
 SECTIONS
 {
+    . = 0xd000;
+    .sgx_dumm ALIGN(0x1000) :
+    {
+        KEEP(*(.sgx_dumm*))
+    }
+    . = 0x10000;
     .sgx_muse ALIGN(0x1000) :
     {
         /*
@@ -12,7 +18,7 @@ SECTIONS
         . = ALIGN(0x1000);
         __sgx_muse_end = .;
     }
-    .sgx_core ALIGN(0x1000):
+    .sgx_core ALIGN(0x4000):
     {
         *(.text*)
         *(.nipx*)

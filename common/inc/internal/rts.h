@@ -99,8 +99,17 @@ typedef struct _system_features
 #define AEXNOTIFY_BIT   1
 #define EDMM_ENABLE_BIT 0x1ULL
 
-#define ENCLAVE_INIT_PTR_BUF_SIZE (1 << 12)
+#define SGX_CORE_SEC_NAME      ".sgx_core"
+#define SGX_MUSE_SEC_NAME      ".sgx_muse"
+#define SGX_HASH_SEC_NAME      ".sgx_hash"
 
+#define SGX_HASH_SEC_SIZE (1<<15) // hash for 32KB memory
+#define SGX_HASH_PAGE_SHIFT_MIN 12
+#define SGX_HASH_PAGE_SHIFT_MAX 31
+#define SGX_HASH_PAGE_SHIFT_DEFAULT 14
+#define MUSE_PAGE_SIZE (0x1000)  // 4KB
+
+#define ENCLAVE_INIT_PTR_BUF_SIZE (1 << SGX_HASH_PAGE_SHIFT_DEFAULT)
 
 #define OCALL_FLAG        0x4F434944
 

@@ -42,11 +42,14 @@
  *   Invokes OCALL to display the enclave buffer to the terminal.
  */
 // keep sgx_hash_sec_buf referenced to avoid being optimized out
-volatile const uint8_t* keep = get_hash_sec_ptr();
+// volatile const uint8_t* keep = get_hash_sec_ptr();
+
+__attribute__((used, section(".sgx_dumm"))) volatile uint8_t dummy[3*4096];
 
 __attribute__((section(".sgx_muse")))
 int addfunc(int a, int b)
 {
+    asm(".rept 16360 ; nop ; .endr");
     return a + b;
 }
 
@@ -57,6 +60,7 @@ sgx_status_t ecall_main(void)
     int a=1, b=2;
     int c = addfunc(a, b);
     printf("[enclave] ecall_main: c = %d\n", c);
+    // int d = dummy[0];
     return SGX_SUCCESS;
 }
 

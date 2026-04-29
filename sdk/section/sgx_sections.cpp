@@ -3,6 +3,7 @@
 #include "sgx_tcrypto.h"
 #include "mbusafecrt.h"
 #include "sgx_trts.h"
+#include "rts.h"
 #include "arch.h"
 #include "trts_inst.h"
 #include <string.h>
@@ -122,6 +123,7 @@ static sgx_status_t derive_4k_page_sec_info_flags(
     return SGX_SUCCESS;
 }
 
+/*
 static bool hash_bitmap_has_page_4k(const sgx_hash_section_t* hash_sec, uint64_t page_va_4k)
 {
     if (hash_sec == NULL || hash_sec->bitmap_size == 0 || hash_sec->bitmap_num_pages == 0)
@@ -148,6 +150,7 @@ static bool hash_bitmap_has_page_4k(const sgx_hash_section_t* hash_sec, uint64_t
     const uint8_t* bitmap = sgx_hash_section_bitmap_const(hash_sec);
     return (bitmap[bit_idx >> 3U] & (uint8_t)(1U << (bit_idx & 7U))) != 0;
 }
+*/
 
 // derive page_va hash and optional sec_info flags
 sgx_status_t sgx_hash_derive_page_va_hash(
@@ -156,7 +159,7 @@ sgx_status_t sgx_hash_derive_page_va_hash(
     uint8_t *hash,
     const muse_page_hash_t** out_entry)
 {
-    sgx_status_t ret = SGX_SUCCESS;    
+    sgx_status_t ret = SGX_SUCCESS;
 
     sgx_hash_section_t* hash_sec = (sgx_hash_section_t*)sgx_hash_sec_buf;
     if (hash == nullptr || !is_valid_page_shift(page_shift)) {
@@ -169,6 +172,8 @@ sgx_status_t sgx_hash_derive_page_va_hash(
     const uint64_t page_mask = ~(page_size - 1);
     const uint64_t aligned_page_va = page_va & page_mask;
 
+    printf("[<>]page_mask: %lx, page_va: %lx, aligned_page_va: %lx\n", page_mask, page_va, aligned_page_va);
+
     if ((ret = find_hash_entry(hash_sec, aligned_page_va, out_entry)) != SGX_SUCCESS)
     {
         return ret;
@@ -180,7 +185,7 @@ sgx_status_t sgx_hash_derive_page_va_hash(
 
 
 // enclave_ptr is untrusted host memory; copy it into trusted memory first.
-SE_DECLSPEC_ALIGN(MUSE_PAGE_SIZE) uint8_t trusted_page_copy[MUSE_PAGE_SIZE] = {0};
+SE_DECLSPEC_ALIGN(MUSE_PAGE_SIZE) uint8_t trusted_page_copy[ENCLAVE_INIT_PTR_BUF_SIZE] = {0};
 
 
 static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shift, const muse_page_hash_t** out_entry)
@@ -266,13 +271,14 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
 sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page_shift)
 {
     printf("[<sgx_sections.cpp>]sgx_pf_eacceptcopy_from_enclave_ptr called\n");
+    printf("[<sgx_sections.cpp>]real va: %lx\n", page_va - g_enclave_base);
     if (!is_valid_page_shift(page_shift))
     {
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
     const uint64_t page_size = 1ULL << page_shift;
-    const uint64_t aligned_page_va = (page_va & ~(page_size - 1)) - g_enclave_base;
+    const uint64_t aligned_page_va = ((page_va - g_enclave_base) & ~(page_size - 1));
     const muse_page_hash_t* entry = NULL;
     /*
      * sgx-emm (design_docs/SGX_EMM.md): on #PF in a MUSE/EDMM region, the trusted path verifies
@@ -292,11 +298,11 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
     for (uint64_t page_off = 0; page_off < page_size; page_off += MUSE_PAGE_SIZE)
     {
         const uint64_t page_va_4k = aligned_page_va + page_off;
-        if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
-        {
-            printf("[<sgx_sections.cpp>]Page VA 0x%lx not present in hash bitmap, skipping EACCEPTCOPY\n", page_va_4k);
-            continue;
-        }
+        // if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
+        // {
+        //     printf("[<sgx_sections.cpp>]Page VA 0x%lx not present in hash bitmap, skipping EACCEPTCOPY\n", page_va_4k);
+        //     continue;
+        // }
 
         uint64_t page_sec_info_flags = entry->sec_info_flags;
         ret = derive_4k_page_sec_info_flags(hash_sec, entry, page_va_4k, &page_sec_info_flags);
