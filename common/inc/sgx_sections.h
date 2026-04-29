@@ -10,10 +10,10 @@ extern "C" {
 #include <sgx_error.h>
 #include <sgx_mm.h>
 
-#define SGX_HASH_SEC_SIZE 0xb000
+#define SGX_HASH_SEC_SIZE 0x282000
 #define SGX_HASH_PAGE_SHIFT_MIN 12
 #define SGX_HASH_PAGE_SHIFT_MAX 31
-#define SGX_HASH_PAGE_SHIFT_DEFAULT 14
+#define SGX_HASH_PAGE_SHIFT_DEFAULT 12
 #define MUSE_PAGE_SIZE (0x1000)  // 4KB
 
 typedef struct _muse_page_seg_t {
