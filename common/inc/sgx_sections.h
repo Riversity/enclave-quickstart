@@ -2,8 +2,6 @@
 #ifndef _SGX_SECTION_H_
 #define _SGX_SECTION_H_
 
-#include <rts.h>
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -11,6 +9,12 @@ extern "C" {
 #include <sgx_report.h>
 #include <sgx_error.h>
 #include <sgx_mm.h>
+
+#define SGX_HASH_SEC_SIZE 0xb000
+#define SGX_HASH_PAGE_SHIFT_MIN 12
+#define SGX_HASH_PAGE_SHIFT_MAX 31
+#define SGX_HASH_PAGE_SHIFT_DEFAULT 14
+#define MUSE_PAGE_SIZE (0x1000)  // 4KB
 
 typedef struct _muse_page_seg_t {
     uint64_t page_va;          // enclave VA where this segment starts
@@ -78,7 +82,7 @@ static inline const uint8_t* sgx_hash_section_bitmap_const(const sgx_hash_sectio
 }
 
 // Declaration only; definition with section/used/aligned attributes lives in sdk/section/sgx_sections.cpp
-extern const uint8_t sgx_hash_sec_buf[SGX_HASH_SEC_SIZE];
+extern uint8_t sgx_hash_sec_buf[SGX_HASH_SEC_SIZE];
 
 const uint8_t* get_hash_sec_ptr(); // returns sgx_hash_sec_buf
 

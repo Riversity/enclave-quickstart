@@ -49,7 +49,7 @@ __attribute__((used, section(".sgx_dumm"))) volatile uint8_t dummy[3*4096];
 __attribute__((section(".sgx_muse")))
 int addfunc(int a, int b)
 {
-    asm(".rept 16360 ; nop ; .endr");
+    asm(".rept 15432 ; nop ; .endr");
     return a + b;
 }
 

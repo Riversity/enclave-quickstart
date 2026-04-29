@@ -1,11 +1,6 @@
 SECTIONS
 {
-    . = 0xd000;
-    .sgx_dumm ALIGN(0x1000) :
-    {
-        KEEP(*(.sgx_dumm*))
-    }
-    . = 0x10000;
+    . = 0xc000;
     .sgx_muse ALIGN(0x1000) :
     {
         /*

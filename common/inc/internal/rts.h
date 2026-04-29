@@ -103,7 +103,7 @@ typedef struct _system_features
 #define SGX_MUSE_SEC_NAME      ".sgx_muse"
 #define SGX_HASH_SEC_NAME      ".sgx_hash"
 
-#define SGX_HASH_SEC_SIZE (1<<15) // hash for 32KB memory
+#define SGX_HASH_SEC_SIZE 0xb000 // hash for 32KB memory
 #define SGX_HASH_PAGE_SHIFT_MIN 12
 #define SGX_HASH_PAGE_SHIFT_MAX 31
 #define SGX_HASH_PAGE_SHIFT_DEFAULT 14
