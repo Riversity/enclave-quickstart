@@ -214,15 +214,9 @@ static sgx_status_t prepare_enclave_ptr_page(CEnclave *enclave, uint64_t fault_a
     }
 
     const uint64_t enclave_start = (uint64_t)(uintptr_t)enclave->get_start_address();
-    const uint64_t enclave_end = enclave_start + enclave->get_size();
-    const uint64_t page_addr = fault_addr & ~(page_size - 1);
+    const uint64_t page_addr = (fault_addr - enclave_start) & ~(page_size - 1);
 
-    if (page_addr < enclave_start || page_addr >= enclave_end)
-    {
-        return SGX_ERROR_INVALID_PARAMETER;
-    }
-
-    if (enclave->read_file_data_by_rva(page_addr - enclave_start, write_buffer, (size_t)page_size) != SGX_SUCCESS)
+    if (enclave->read_file_data_by_rva(page_addr, write_buffer, (size_t)page_size) != SGX_SUCCESS)
     {
         return SGX_ERROR_UNEXPECTED;
     }
@@ -458,48 +452,21 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
             run->user_data = SGX_ERROR_UNEXPECTED;
             return 0;
         }
-        char v_ts[64], v_pfd[224];
-        vdso_urts_time_str(v_ts, sizeof v_ts);
-        if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR) {
-            vdso_pf_error_decode((uint32_t)run->exception_error_code, v_pfd, sizeof v_pfd);
-        } else {
-            v_pfd[0] = 0;
-        }
         if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR)
+        {
+            const uint32_t page_shift = get_pf_page_shift_for_enclave(enclave);
+            // SE_URTS_TRACE disabled by request.
+            sgx_status_t prep_ret = prepare_enclave_ptr_page(enclave, run->exception_addr, page_shift);
+            if (prep_ret != SGX_SUCCESS)
             {
-                const uint32_t page_shift = get_pf_page_shift_for_enclave(enclave);
-                SE_TRACE(SE_TRACE_WARNING,
-                         "[urts vDSO] SE_ERESUME: #PF (MUSE/enclave_ptr prep) "
-                         "leaf=%s(0x%x) %s enclaveId=0x%llx tcs=0x%llx fault=0x%llx vector=%s dec=%u %s page_shift=%u\n",
-                         vdso_enclu_leaf_name(run->function), (unsigned)run->function, v_ts,
-                         (unsigned long long)enclave->get_enclave_id(),
-                         (unsigned long long)run->tcs,
-                         (unsigned long long)run->exception_addr,
-                         vdso_x86_vector_brief((unsigned)run->exception_vector),
-                         (unsigned)run->exception_vector, v_pfd, (unsigned)page_shift);
-                sgx_status_t prep_ret = prepare_enclave_ptr_page(enclave, run->exception_addr, page_shift);
-                if (prep_ret != SGX_SUCCESS)
-                {
-                    SE_TRACE(SE_TRACE_WARNING,
-                             "[urts vDSO] prepare_enclave_ptr_page failed, fault=0x%llx shift=%u ret=0x%x\n",
-                             (unsigned long long)run->exception_addr, (unsigned)page_shift, prep_ret);
-                }
+                // SE_URTS_TRACE disabled by request.
             }
+        }
         if(enclave->get_aex_notify() != true)
         {
             //directly use the original tcs
             unsigned int ret = do_ecall(ECMD_EXCEPT, ocall_table, NULL, trust_thread);
-            SE_TRACE(SE_TRACE_WARNING,
-                     "[urts vDSO] do_ecall(ECMD_EXCEPT) ret=0x%x aex=0 %s enclaveId=0x%llx tcs=0x%llx "
-                     "vector=%s(%u) fault=0x%llx ex_err=0x%x %s out=%s\n",
-                     ret, v_ts,
-                     (unsigned long long)enclave->get_enclave_id(), (unsigned long long)run->tcs,
-                     vdso_x86_vector_brief((unsigned)run->exception_vector),
-                     (unsigned)run->exception_vector,
-                     (unsigned long long)run->exception_addr,
-                     (unsigned)run->exception_error_code,
-                     (run->exception_vector == SGX_PF_EXCEPTION_VECTOR) ? v_pfd : "(N/A)",
-                     (SGX_SUCCESS == ret) ? "return SE_ERESUME" : "user_data=ret, return 0");
+            // SE_URTS_TRACE disabled by request.
 
             if(SGX_SUCCESS == ret)
             {
@@ -517,24 +484,9 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
         {
             /* AEX-Notify: kernel delivered AEX; URTS re-enters with SE_EENTER (see sgx_enclave_run) */
             if (run->exception_vector == SGX_PF_EXCEPTION_VECTOR) {
-                SE_TRACE(SE_TRACE_WARNING,
-                         "[urts vDSO] AEX-NOTIFY: #PF → return SE_EENTER | leaf=%s(0x%x) %s "
-                         "enclaveId=0x%llx tcs=0x%llx fault=0x%llx vector=%s(%u) %s\n",
-                         vdso_enclu_leaf_name(run->function), (unsigned)run->function, v_ts,
-                         (unsigned long long)enclave->get_enclave_id(), (unsigned long long)run->tcs,
-                         (unsigned long long)run->exception_addr,
-                         vdso_x86_vector_brief((unsigned)run->exception_vector),
-                         (unsigned)run->exception_vector, v_pfd);
+                // SE_URTS_TRACE disabled by request.
             } else {
-                SE_TRACE(SE_TRACE_DEBUG,
-                         "[urts vDSO] AEX-NOTIFY: ex → return SE_EENTER | leaf=%s(0x%x) %s "
-                         "enclaveId=0x%llx tcs=0x%llx fault/rip=0x%llx ex_vector=%s(%u) ex_err=0x%x (raw, non-#PF)\n",
-                         vdso_enclu_leaf_name(run->function), (unsigned)run->function, v_ts,
-                         (unsigned long long)enclave->get_enclave_id(), (unsigned long long)run->tcs,
-                         (unsigned long long)run->exception_addr,
-                         vdso_x86_vector_brief((unsigned)run->exception_vector),
-                         (unsigned)run->exception_vector,
-                         (unsigned)run->exception_error_code);
+                // SE_URTS_TRACE disabled by request.
             }
             return SE_EENTER;
         }
@@ -563,8 +515,8 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
                 trust_thread, trust_thread->get_tcs());
             if(status == (int)SE_ERROR_READ_LOCK_FAIL)
             {
-                SE_TRACE(SE_TRACE_WARNING,
-                         "ECMD_INIT_ENCLAVE debug: signal path observed SE_ERROR_READ_LOCK_FAIL during OCall return, propagating ENCLAVE_LOST\n");
+                // SE_URTS_TRACE(SE_TRACE_WARNING,
+                //          "ECMD_INIT_ENCLAVE debug: signal path observed SE_ERROR_READ_LOCK_FAIL during OCall return, propagating ENCLAVE_LOST\n");
                 run->user_data = SE_ERROR_READ_LOCK_FAIL;
                 return 0;
             }
@@ -581,8 +533,8 @@ static int sgx_urts_vdso_handler(long rdi, long rsi, long rdx, long ursp, long r
     else if(run->function == SE_EENTER)
     {
         //enclave may lose EPC context due to power events
-        SE_TRACE(SE_TRACE_WARNING,
-                 "ECMD_INIT_ENCLAVE debug: vdso/signal path converted SE_EENTER handling into SGX_ERROR_ENCLAVE_LOST\n");
+        // SE_URTS_TRACE(SE_TRACE_WARNING,
+        //              "ECMD_INIT_ENCLAVE debug: vdso/signal path converted SE_EENTER handling into SGX_ERROR_ENCLAVE_LOST\n");
         run->user_data = SGX_ERROR_ENCLAVE_LOST;
         return 0;
     }

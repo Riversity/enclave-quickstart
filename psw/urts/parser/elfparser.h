@@ -43,7 +43,7 @@
 class ElfParser : public BinParser, private Uncopyable {
 public:
     // The `start_addr' cannot be NULL
-    ElfParser(const uint8_t* start_addr, uint64_t len);
+    ElfParser(const uint8_t* start_addr, uint64_t len, uint32_t muse_page_shift = SE_PAGE_SHIFT);
     ~ElfParser();
 
     // Do the parsing job - use it before calling other methods
@@ -101,7 +101,7 @@ public:
     void build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>& ranges);
     const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const { return m_valid_ranges; }
     const std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& get_muse_sections_ranges() const { return m_muse_sections_ranges; }
-    bool is_in_muse_interval(uint64_t page_start) const;
+    bool is_in_muse_interval(uint64_t page_start, uint64_t *interval_end = nullptr) const;
 
     // [cjh addition] customized sections (like hash, core)
     // const Section* get_core_section_by_name(const char *name) const;
@@ -152,6 +152,8 @@ private:
     const Section*         m_tls_section;
     const Section*         m_core_section; /* DEPRECATED */
     const Section*         m_hash_section;
+    uint32_t               m_muse_page_shift;
+    uint64_t               m_muse_page_size;
     uint64_t               m_metadata_offset;
     uint64_t               m_metadata_block_size;/*multiple metadata block size*/
 

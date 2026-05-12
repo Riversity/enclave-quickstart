@@ -66,6 +66,7 @@
 #include "sgx_tcrypto.h"
 
 #include <cstdint>
+#include <cinttypes>
 #include <sys/types.h>
 #include <unistd.h>
 #include <libgen.h>
@@ -104,9 +105,9 @@ typedef enum _file_path_t
     FILE_PATH_COUNT
 } file_path_t;
 
-static const uint32_t DEFAULT_GENHASH_PAGE_SHIFT = 12;
-static const uint32_t MIN_GENHASH_PAGE_SHIFT = 12;
-static const uint32_t MAX_GENHASH_PAGE_SHIFT = 31;
+static const uint32_t DEFAULT_GENHASH_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_DEFAULT;
+static const uint32_t MIN_GENHASH_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_MIN;
+static const uint32_t MAX_GENHASH_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_MAX;
 
 
 static int load_enclave(BinParser *parser, metadata_t *metadata)
@@ -190,7 +191,7 @@ sgx_status_t hash_muse_page(
     memcpy_s(page_hash_out->hash, sizeof(page_hash_out->hash), hash, sizeof(hash));
     page_hash_out->sec_info_flags = sec_info_flags;
     // print page_hash
-    se_trace(SE_TRACE_DEBUG, "Musepage Hashed VA: 0x%llx, Hash: ", page_hash_out->page_va);
+    // se_trace(SE_TRACE_DEBUG, "Musepage Hashed VA: 0x%llx, Hash: ", page_hash_out->page_va);
     for(unsigned int j = 0; j < *digest_len; j++) {
         se_trace(SE_TRACE_DEBUG, "%02x", page_hash_out->hash[j]);
     }
@@ -472,7 +473,10 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
             return false;
         }
     }
-    // // test file is written
+    //SE_URTS_TRACE(SE_TRACE_DEBUG,
+            //  ".sgx_hash size: payload 0x%" PRIx64 " bytes, section virt_size 0x%" PRIx64 ", raw_size 0x%" PRIx64 "\n",
+            //  total_bytes, hash_section->virtual_size(), hash_section->raw_data_size());
+
     test_data_written_to_file(output_file, hash_offset);
     close_handle(fh);
     return true;

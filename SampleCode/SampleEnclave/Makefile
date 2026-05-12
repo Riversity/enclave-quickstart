@@ -168,7 +168,9 @@ Enclave_tmp_Name := enclave_tmp.so
 Signed_Enclave_Name := enclave.signed.so
 Enclave_Config_File := Enclave/Enclave.config.xml
 Enclave_Test_Key := Enclave/Enclave_private_test.pem
-GENHASH_PAGE_SHIFT := 14
+GENHASH_PAGE_SHIFT ?=
+GENHASH_K_FLAG := -k
+GENHASH_PAGE_SHIFT_OPT := $(if $(strip $(GENHASH_PAGE_SHIFT)),$(GENHASH_K_FLAG) $(GENHASH_PAGE_SHIFT),)
 
 ifeq ($(SGX_MODE), HW)
 ifeq ($(SGX_DEBUG), 1)
@@ -272,7 +274,7 @@ $(Enclave_Name): Enclave/Enclave_t.o $(Enclave_Cpp_Objects)
 .PHONY: genhash_for_enclave
 genhash_for_enclave:
 	@echo "Generate hash section for muse pages in enclave."
-	@$(SGX_ENCLAVE_SIGNER) genhash -enclave $(Enclave_Name) -out $(Enclave_tmp_Name) -config $(Enclave_Config_File) $(if $(strip $(GENHASH_PAGE_SHIFT)),-k $(GENHASH_PAGE_SHIFT),)
+	@$(SGX_ENCLAVE_SIGNER) genhash -enclave $(Enclave_Name) -out $(Enclave_tmp_Name) -config $(Enclave_Config_File) $(GENHASH_PAGE_SHIFT_OPT)
 	@echo "GENHASH =>  $@"
 
 $(Signed_Enclave_Name): $(Enclave_Name) genhash_for_enclave

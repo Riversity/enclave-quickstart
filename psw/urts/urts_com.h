@@ -113,6 +113,11 @@ static int get_ex_feature_pointer(uint32_t feature_name, const uint32_t ex_featu
     return ret;
 }
 
+static uint32_t get_muse_page_shift()
+{
+    return (uint32_t)SE_PAGE_SHIFT;
+}
+
 
 #define HSW_C0  0x306c3
 #define GPR_A0  0x406e0
@@ -315,7 +320,7 @@ static int __create_enclave(BinParser &parser,
              mh,
              (mh != NULL) ? mh->base_addr : NULL,
              (unsigned long long)((mh != NULL) ? mh->length : 0ULL));
-    
+
     CLoader loader(base_addr, parser);
 
     if (get_ex_feature_pointer(SGX_CREATE_ENCLAVE_EX_KSS, ex_features, ex_features_p, (void **)&kss_config) == -1)

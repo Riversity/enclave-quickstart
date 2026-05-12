@@ -108,4 +108,21 @@ __attribute__((weak)) sgx_logging_callback_t sgx_trace_logger_callback = NULL;
             se_trace_internal(SE_TRACE_ERROR, "[%s %s:%d] " fmt, __FUNCTION__, __FILENAME__, __LINE__, ##__VA_ARGS__);  \
         }                                                                                                           \
     }while(0)
+
+/*
+ * Optional URTS/MUSE verbose tracing (vDSO #PF, loader, enclave_ptr, etc.).
+ * Stripped at compile time when 0 (default). Enable with -DSE_URTS_VERBOSE_TRACE=1.
+ */
+#ifndef SE_URTS_VERBOSE_TRACE
+#define SE_URTS_VERBOSE_TRACE 0
+#endif
+#if SE_URTS_VERBOSE_TRACE
+#define se_urts_trace se_trace
+#define SE_URTS_TRACE SE_TRACE
+#else
+/* Compile-time no-op; keeps call sites but emits no code or format work. */
+#define se_urts_trace(debug_level, fmt, ...) ((void)0)
+#define SE_URTS_TRACE(debug_level, fmt, ...) ((void)0)
+#endif
+
 #endif

@@ -384,7 +384,7 @@ bool build_regular_sections(const uint8_t* start_addr,
     const ElfW(Ehdr) *elf_hdr = (const ElfW(Ehdr) *)start_addr;
     const ElfW(Phdr) *prg_hdr = GET_PTR(ElfW(Phdr), start_addr, elf_hdr->e_phoff);
     uint64_t virtual_size = 0, alignment = 0, aligned_virtual_size = 0;
-    unsigned section_count = 1; /* Definition only used with se_trace(SE_TRACE_DEBUG) below */
+    unsigned section_count [[maybe_unused]] = 1;
 
     for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++prg_hdr)
     {
@@ -396,10 +396,10 @@ bool build_regular_sections(const uint8_t* start_addr,
             sec = build_section(GET_PTR(uint8_t, start_addr, prg_hdr->p_offset),
                                 (uint64_t)prg_hdr->p_filesz, (uint64_t)prg_hdr->p_memsz,
                                 (uint64_t)prg_hdr->p_vaddr, (uint32_t) prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "LOAD Section: %d\n", section_count++);
-            se_trace(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (uint64_t)prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (uint64_t)prg_hdr->p_vaddr);
-            se_trace(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (uint64_t)prg_hdr->p_memsz);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "LOAD Section: %d\n", section_count++);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_flags);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_vaddr);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (unsigned long)(uint64_t)prg_hdr->p_memsz);
             break;
 
         case PT_TLS:
@@ -415,10 +415,10 @@ bool build_regular_sections(const uint8_t* start_addr,
             sec = build_section(GET_PTR(uint8_t, start_addr, prg_hdr->p_offset),
                                 (uint64_t)prg_hdr->p_filesz, aligned_virtual_size,
                                 (uint64_t)prg_hdr->p_vaddr, (uint32_t) prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "TLS Section: %d\n", section_count++);
-            se_trace(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (uint64_t)prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (uint64_t)prg_hdr->p_vaddr);
-            se_trace(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (uint64_t)prg_hdr->p_memsz);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "TLS Section: %d\n", section_count++);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_flags);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_vaddr);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (unsigned long)(uint64_t)prg_hdr->p_memsz);
             break;
 
         default:

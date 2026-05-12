@@ -91,7 +91,7 @@ else
 endif
 
 App_Cpp_Files := App/App.cpp $(wildcard App/Edger8rSyntax/*.cpp) $(wildcard App/TrustedLibrary/*.cpp)
-SGX_INTERNAL_INCLUDE := $(SGX_SDK)/../../common/inc/internal
+SGX_INTERNAL_INCLUDE := $(REPO_ROOT)/common/inc/internal
 App_Include_Paths := -IInclude -IApp -I$(SGX_SDK)/include -I$(SGX_INTERNAL_INCLUDE)
 
 App_C_Flags := -fPIC -Wno-attributes $(App_Include_Paths)

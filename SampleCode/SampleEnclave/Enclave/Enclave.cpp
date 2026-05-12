@@ -53,12 +53,18 @@ int addfunc(int a, int b)
     return a + b;
 }
 
+__attribute__((section(".sgx_muse1")))
+int addfunc1(int a, int b)
+{
+    return a + b;
+}
+
 __attribute__((section(".sgx_core")))
 sgx_status_t ecall_main(void)
 {
     printf("[enclave] ecall_main: entered\n");
     int a=1, b=2;
-    int c = addfunc(a, b);
+    int c = addfunc(a, b) + addfunc1(a, b);
     printf("[enclave] ecall_main: c = %d\n", c);
     // int d = dummy[0];
     return SGX_SUCCESS;

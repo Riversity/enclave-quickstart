@@ -639,7 +639,7 @@ extern "C" void* COMM_API enclave_create_ex(
     }
 
     secs_t* secs = (secs_t*)enclave_create_sgx->secs;
-    SE_TRACE(SE_TRACE_DEBUG, "\n secs->attibutes.flags = %llx, secs->attributes.xfrm = %llx \n", secs->attributes.flags, secs->attributes.xfrm);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "\n secs->attibutes.flags = %llx, secs->attributes.xfrm = %llx \n", secs->attributes.flags, secs->attributes.xfrm);
 
     if (s_driver_type == SGX_DRIVER_UNKNOWN)
     {
@@ -1233,12 +1233,12 @@ extern "C" bool COMM_API enclave_initialize(
     }
 
     if (ret) {
-        SE_TRACE(SE_TRACE_WARNING, "\nSGX_IOC_ENCLAVE_INIT failed error = %d, errno = %d\n", ret, errno);
+        // SE_TRACE(SE_TRACE_WARNING, "\nSGX_IOC_ENCLAVE_INIT failed error = %d, errno = %d\n", ret, errno);
         if (enclave_error != NULL)
             *enclave_error = error_driver2api(ret, errno);
         return false;
     } else {
-        SE_TRACE(SE_TRACE_DEBUG, "SGX_IOC_ENCLAVE_INIT success, ret = %d\n", ret);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG, "SGX_IOC_ENCLAVE_INIT success, ret = %d\n", ret);
     }
 
     {
@@ -1422,9 +1422,9 @@ uint32_t COMM_API enclave_alloc(
     UNUSED(data_properties);
 
     int ret = ENCLAVE_UNEXPECTED;
-    SE_TRACE(SE_TRACE_DEBUG,
-        "enclave_alloc for %p ( %llX ) with alloc flags = 0x%lX\n",
-            target_addr, target_size, alloc_flags);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG,
+        // "enclave_alloc for %p ( %llX ) with alloc flags = 0x%lX\n",
+        //     target_addr, target_size, alloc_flags);
 
     if (s_driver_type == SGX_DRIVER_DCAP)
     {
@@ -1480,10 +1480,10 @@ uint32_t COMM_API enclave_alloc(
                 target_size,
                 PROT_READ | PROT_WRITE
             };
-            SE_TRACE(SE_TRACE_DEBUG,
-                     "[cjh] registered MUSE range %p ( %llX )\n",
-                     target_addr,
-                     target_size);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG,
+                    //  "[cjh] registered MUSE range %p ( %llX )\n",
+                    //  target_addr,
+                    //  target_size);
         }
         ret = ENCLAVE_ERROR_SUCCESS;
     }
@@ -1513,9 +1513,9 @@ static int emodt(int fd, void *addr, size_t length, uint64_t type)
     if (length == 0)
         return EINVAL;
 
-    SE_TRACE(SE_TRACE_DEBUG,
-        "MODT for %p ( %llX ), type: 0x%llX\n",
-            addr, length, type);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG,
+        // "MODT for %p ( %llX ), type: 0x%llX\n",
+        //     addr, length, type);
     memset(&ioc, 0, sizeof(ioc));
 
     ioc.page_type = type;
@@ -1557,9 +1557,9 @@ static int trim_accept(int fd, void *addr, size_t length)
     struct sgx_enclave_remove_pages ioc;
     memset(&ioc, 0, sizeof(ioc));
 
-    SE_TRACE(SE_TRACE_DEBUG,
-        "REMOVE for 0x%llX ( %llX )\n",
-            addr, length);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG,
+        // "REMOVE for 0x%llX ( %llX )\n",
+        //     addr, length);
     ioc.offset = get_offset_for_address((uint64_t)addr);
     ioc.length = length;
     int ret = 0;
@@ -1586,9 +1586,9 @@ static int emodpr(int fd, void *addr, size_t length, uint64_t prot)
     if (length == 0)
         return EINVAL;
 
-    SE_TRACE(SE_TRACE_DEBUG,
-        "MODP for 0x%llX ( %llX ), prot: 0x%llX\n",
-            addr, length, prot);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG,
+        // "MODP for 0x%llX ( %llX ), prot: 0x%llX\n",
+        //     addr, length, prot);
     memset(&ioc, 0, sizeof(ioc));
 
     ioc.permissions = prot;
@@ -1692,9 +1692,9 @@ uint32_t COMM_API enclave_modify(
     COMM_OUT_OPT uint32_t* enclave_error)
 {
     int ret = ENCLAVE_UNEXPECTED;
-    SE_TRACE(SE_TRACE_DEBUG,
-        "enclave_modify for %p ( %llX ) from 0x%lX to %lX\n",
-            target_addr, target_size, from_data_properties, to_data_properties);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG,
+        // "enclave_modify for %p ( %llX ) from 0x%lX to %lX\n",
+        //     target_addr, target_size, from_data_properties, to_data_properties);
     if (s_driver_type == SGX_DRIVER_DCAP)
     {
         if (enclave_error != NULL)
@@ -1717,9 +1717,9 @@ uint32_t COMM_API enclave_modify(
     if (is_muse_range(target_addr, target_size) &&
         to_data_properties != (SGX_EMA_PAGE_TYPE_REG | SGX_EMA_PROT_READ_EXEC))
     {
-        SE_TRACE(SE_TRACE_DEBUG,
-            "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
-            target_addr, target_size, from_data_properties, to_data_properties);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG,
+            // "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
+            // target_addr, target_size, from_data_properties, to_data_properties);
         if (enclave_error != NULL)
             *enclave_error = ENCLAVE_ERROR_SUCCESS;
         return ENCLAVE_ERROR_SUCCESS;
@@ -1756,12 +1756,12 @@ uint32_t COMM_API enclave_modify(
     int prot_from = (from_data_properties & PROT_MASK);
     if (is_muse_range(target_addr, target_size))
     {
-        SE_TRACE(SE_TRACE_DEBUG,
-                 "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
-                 target_addr,
-                 target_size,
-                 from_data_properties,
-                 to_data_properties);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG,
+                //  "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
+                //  target_addr,
+                //  target_size,
+                //  from_data_properties,
+                //  to_data_properties);
         if (enclave_error != NULL)
             *enclave_error = ENCLAVE_ERROR_SUCCESS;
         return ENCLAVE_ERROR_SUCCESS;

@@ -42,6 +42,10 @@
 #include <algorithm>
 
 namespace {
+static inline bool is_valid_page_shift(uint32_t page_shift)
+{
+    return page_shift >= 12 && page_shift <= 31;
+}
 
 const ElfW(Shdr)* get_section_by_name(const ElfW(Ehdr) *elf_hdr, const char *name);
 
@@ -59,6 +63,7 @@ const std::vector<std::string>& get_muse_interval_section_blacklist()
         // ".plt",
         // ".plt.got",
         ".sgx_muse",
+        ".sgx_muse1",
         // ".sgx_core",
         // ".rodata",
         // ".niprod",
@@ -91,9 +96,16 @@ const std::vector<std::string>& get_muse_interval_section_blacklist()
 }
 
 void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
-                                std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges)
+                                std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges,
+                                uint32_t page_shift)
 {
     ranges.clear();
+    if (!is_valid_page_shift(page_shift))
+    {
+        page_shift = SE_PAGE_SHIFT;
+    }
+    const uint64_t page_size = 1ULL << page_shift;
+    const uint64_t page_mask = ~(page_size - 1);
 
     for (const auto& section_name : get_muse_interval_section_blacklist()) {
         const ElfW(Shdr) *shdr = get_section_by_name(elf_hdr, section_name.c_str());
@@ -103,6 +115,9 @@ void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
 
         uint64_t sec_start = shdr->sh_addr;
         uint64_t sec_end = sec_start + shdr->sh_size;
+        // Expand to hash unit boundaries: start rounds down, end rounds up.
+        sec_end &= page_mask;
+        sec_start = (sec_start + page_size - 1) & page_mask;
 
         // Convert ELF SHF_* flags to SGX SI_FLAGS_*. MUSE sections are always
         // mapped as REG; readable by definition; W/X follow sh_flags. The loader
@@ -114,7 +129,7 @@ void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
             si_flags |= (uint32_t)SI_FLAG_X;
 
         ranges.push_back(std::make_tuple(sec_start, sec_end, si_flags));
-        se_trace(SE_TRACE_DEBUG, "muse interval %s cached: rva=[0x%lx, 0x%lx) si_flags=0x%x\n",
+        se_urts_trace(SE_TRACE_DEBUG, "muse interval %s cached: rva=[0x%lx, 0x%lx) si_flags=0x%x\n",
                  section_name.c_str(), sec_start, sec_end, si_flags);
     }
 }
@@ -159,8 +174,8 @@ const ElfW(Shdr)* get_section(const ElfW(Ehdr) *elf_hdr,
 
     for (unsigned idx = 0; idx < elf_hdr->e_shnum; ++idx, ++shdr)
     {
-        SE_TRACE(SE_TRACE_DEBUG, "section [%u] %s: sh_addr = %x, sh_size = %x, sh_offset = %x, sh_name = %x\n",
-                 idx, shstrtab + shdr->sh_name, shdr->sh_addr, shdr->sh_size, shdr->sh_offset, shdr->sh_name);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG, "section [%u] %s: sh_addr = %x, sh_size = %x, sh_offset = %x, sh_name = %x\n",
+                //  idx, shstrtab + shdr->sh_name, shdr->sh_addr, shdr->sh_size, shdr->sh_offset, shdr->sh_name);
         if (f(shstrtab, shdr, user_data))
             return shdr;
     }
@@ -253,7 +268,7 @@ bool parse_dyn(const ElfW(Ehdr) *elf_hdr, ElfW(Dyn)* dyn_info)
             // An entry with a DT_NULL tag marks the end.
             while (dyn_entry->d_tag != DT_NULL)
             {
-                SE_TRACE(SE_TRACE_DEBUG, "dynamic tag = %x, ptr = %x\n", dyn_entry->d_tag, dyn_entry->d_un.d_ptr);
+                //SE_URTS_TRACE(SE_TRACE_DEBUG, "dynamic tag = %x, ptr = %x\n", dyn_entry->d_tag, dyn_entry->d_un.d_ptr);
 
                 if (dyn_entry->d_tag < DT_NUM)
                 {
@@ -610,12 +625,13 @@ Section* build_core_section_by_name(const uint8_t *start_addr, const ElfW(Ehdr) 
 
     const ElfW(Shdr) *core_shdr = get_section_by_name(elf_hdr, name);
     if (NULL == core_shdr) {
-        se_trace(SE_TRACE_DEBUG, "NO CORE %s section found\n", name);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG, "NO CORE %s section found\n", name);
         return NULL;
     }
-    //  trace section found
-    se_trace(SE_TRACE_DEBUG, "CORE %s section found: addr=0x%lx, size=0x%lx\n",
-             name, (uint64_t)core_shdr->sh_addr, (uint64_t)core_shdr->sh_size);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "CORE %s section found: addr=0x%lx, size=0x%lx\n",
+                //   name,
+                //   static_cast<unsigned long>((uint64_t)core_shdr->sh_addr),
+                //   static_cast<unsigned long>((uint64_t)core_shdr->sh_size));
     si_flags_t sf = SI_FLAGS_RW;
     return new Section(
         GET_PTR(uint8_t, start_addr, core_shdr->sh_offset),
@@ -635,7 +651,7 @@ bool build_regular_sections(const uint8_t* start_addr,
     const ElfW(Ehdr) *elf_hdr = (const ElfW(Ehdr) *)start_addr;
     const ElfW(Phdr) *prg_hdr = GET_PTR(ElfW(Phdr), start_addr, elf_hdr->e_phoff);
     uint64_t virtual_size = 0, alignment = 0, aligned_virtual_size = 0;
-    unsigned section_count = 1; /* Definition only used with se_trace(SE_TRACE_DEBUG) below */
+    unsigned section_count [[maybe_unused]] = 1;
 
     core_sec = build_core_section_by_name(start_addr, elf_hdr, ".sgx_core");
     // [todo]
@@ -653,10 +669,10 @@ bool build_regular_sections(const uint8_t* start_addr,
             sec = build_section(GET_PTR(uint8_t, start_addr, prg_hdr->p_offset),
                                 (uint64_t)prg_hdr->p_filesz, (uint64_t)prg_hdr->p_memsz,
                                 (uint64_t)prg_hdr->p_vaddr, (uint32_t) prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "LOAD Section: %d\n", section_count++);
-            se_trace(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (uint64_t)prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (uint64_t)prg_hdr->p_vaddr);
-            se_trace(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (uint64_t)prg_hdr->p_memsz);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "LOAD Section: %d\n", section_count++);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_flags);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_vaddr);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (unsigned long)(uint64_t)prg_hdr->p_memsz);
             break;
 
         case PT_TLS:
@@ -672,10 +688,10 @@ bool build_regular_sections(const uint8_t* start_addr,
             sec = build_section(GET_PTR(uint8_t, start_addr, prg_hdr->p_offset),
                                 (uint64_t)prg_hdr->p_filesz, aligned_virtual_size,
                                 (uint64_t)prg_hdr->p_vaddr, (uint32_t) prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "TLS Section: %d\n", section_count++);
-            se_trace(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (uint64_t)prg_hdr->p_flags);
-            se_trace(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (uint64_t)prg_hdr->p_vaddr);
-            se_trace(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (uint64_t)prg_hdr->p_memsz);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "TLS Section: %d\n", section_count++);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Flags = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_flags);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "VAddr = 0x%016lX\n", (unsigned long)(uint64_t)prg_hdr->p_vaddr);
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "Size  = 0x%016lX\n\n", (unsigned long)(uint64_t)prg_hdr->p_memsz);
             break;
 
         default:
@@ -720,12 +736,20 @@ const Section* get_max_rva_section(const std::vector<Section*> sections)
 }
 }
 
-ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len)
+ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len, uint32_t muse_page_shift)
     :m_start_addr(start_addr), m_len(len), m_bin_fmt(BF_UNKNOWN),
      m_tls_section(NULL), m_core_section(NULL), m_hash_section(NULL),
+     m_muse_page_shift(is_valid_page_shift(muse_page_shift) ? muse_page_shift : SE_PAGE_SHIFT),
+     m_muse_page_size(1ULL << (is_valid_page_shift(muse_page_shift) ? muse_page_shift : SE_PAGE_SHIFT)),
      m_metadata_offset(0), m_metadata_block_size(0) //[todo]
 {
     memset(&m_dyn_info, 0, sizeof(m_dyn_info));
+    if (!is_valid_page_shift(muse_page_shift))
+    {
+        SE_TRACE(SE_TRACE_WARNING,
+                 "Invalid muse page_shift=%u, fallback to %u\n",
+                 muse_page_shift, (unsigned)SE_PAGE_SHIFT);
+    }
 }
 
 sgx_status_t ElfParser::run_parser()
@@ -784,7 +808,7 @@ sgx_status_t ElfParser::run_parser()
     if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size)) //[todo]
     {
         build_validate_ranges(m_valid_ranges);
-        build_muse_sections_ranges(elf_hdr, m_muse_sections_ranges);
+        build_muse_sections_ranges(elf_hdr, m_muse_sections_ranges, m_muse_page_shift);
         return SGX_SUCCESS;
     }
     else {
@@ -980,16 +1004,17 @@ void ElfParser::build_validate_ranges(std::vector<std::pair<uint64_t, uint64_t>>
     }
     ranges.push_back(std::make_pair(current_start, current_end));
 
-    // print ranges for debug
-    SE_TRACE_DEBUG("Valid Ranges (File Offsets):\n");
-    for (const auto& r : ranges) {
-        SE_TRACE_DEBUG("  [0x%lx - 0x%lx)\n", r.first, r.second);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "Valid Ranges (File Offsets):\n");
+    for (size_t ri = 0; ri < ranges.size(); ++ri) {
+        //SE_URTS_TRACE(SE_TRACE_DEBUG, "  [0x%lx - 0x%lx)\n",
+                    //   static_cast<unsigned long>(ranges[ri].first),
+                    //   static_cast<unsigned long>(ranges[ri].second));
     }
 }
 
-bool ElfParser::is_in_muse_interval(uint64_t page_start) const
+bool ElfParser::is_in_muse_interval(uint64_t page_start, uint64_t *interval_end) const
 {
-    uint64_t page_size = SE_PAGE_SIZE;
+    uint64_t page_size = m_muse_page_size;
     uint64_t page_end = page_start + page_size;
     
     // White-list policy: only pages that overlap a cached interval are treated as MUSE pages.
@@ -997,8 +1022,12 @@ bool ElfParser::is_in_muse_interval(uint64_t page_start) const
         uint64_t sec_start = std::get<0>(r);
         uint64_t sec_end = std::get<1>(r);
         if (std::max(sec_start, page_start) < std::min(sec_end, page_end)) {
-            SE_TRACE(SE_TRACE_DEBUG, "muse whitelist hit: page %x in cached muse interval [0x%lx, 0x%lx)",
-                     page_start, sec_start, sec_end);
+            if (interval_end != nullptr)
+            {
+                *interval_end = sec_end;
+            }
+            //SE_URTS_TRACE(SE_TRACE_DEBUG, "muse whitelist hit: page %x in cached muse interval [0x%lx, 0x%lx)",
+                    //  page_start, sec_start, sec_end);
             return true;
         }
     }
@@ -1148,8 +1177,8 @@ void ElfParser::get_reloc_entry_offset(const char* sec_name, std::vector<uint64_
     const uint64_t end   = start + shdr->sh_size;
 
     offsets.clear();
-    SE_TRACE(SE_TRACE_DEBUG, "found section '%s' - offset %#lx, size %#lx\n",
-             sec_name, (long)start, (long)shdr->sh_size);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "found section '%s' - offset %#lx, size %#lx\n",
+            //  sec_name, (long)start, (long)shdr->sh_size);
 
     /* iterate sections to find the relocs */
     shdr = GET_PTR(ElfW(Shdr), m_start_addr, ehdr->e_shoff);
@@ -1170,7 +1199,7 @@ void ElfParser::get_reloc_entry_offset(const char* sec_name, std::vector<uint64_
             if (rel->r_offset >= start && rel->r_offset < end)
             {
                 uint64_t offset = DIFF64(rel, m_start_addr);
-                SE_TRACE(SE_TRACE_DEBUG, "found one reloc at offset %#lx\n", offset);
+                //SE_URTS_TRACE(SE_TRACE_DEBUG, "found one reloc at offset %#lx\n", offset);
                 offsets.push_back(offset);
             }
         }
@@ -1342,18 +1371,18 @@ bool ElfParser::set_memory_protection(uint64_t enclave_base_addr)
         if (mprotect((void*)aligned_rva, override_len,
                      PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
         {
-            SE_TRACE(SE_TRACE_WARNING,
-                     "[muse] mprotect RWX override failed: rva=0x%lx size=0x%lx errno=%d\n",
-                     (unsigned long)aligned_rva,
-                     (unsigned long)override_len,
-                     errno);
+            // SE_TRACE(SE_TRACE_WARNING,
+            //          "[muse] mprotect RWX override failed: rva=0x%lx size=0x%lx errno=%d\n",
+            //          (unsigned long)aligned_rva,
+            //          (unsigned long)override_len,
+            //          errno);
             return false;
         }
-        SE_TRACE(SE_TRACE_DEBUG,
-                 "[muse] RX section overridden to RWX: rva=0x%lx size=0x%lx si_flags=0x%x\n",
-                 (unsigned long)aligned_rva,
-                 (unsigned long)override_len,
-                 si_flags);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG,
+                //  "[muse] RX section overridden to RWX: rva=0x%lx size=0x%lx si_flags=0x%x\n",
+                //  (unsigned long)aligned_rva,
+                //  (unsigned long)override_len,
+                //  si_flags);
     }
     return true;
 }

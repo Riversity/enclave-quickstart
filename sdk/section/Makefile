@@ -31,7 +31,13 @@
 
 include ../../buildenv.mk
 
+# Set to 1 for sgx_sections trusted-side printf trace (sdk/section/sgx_sections.cpp: SGX_SECTIONS_TRACE).
+SGX_SECTIONS_TRACE ?= 0
+
+EXTRA_CXXFLAGS ?=
 CXXFLAGS += $(ENCLAVE_CXXFLAGS) -Werror -fno-exceptions -fno-rtti
+CXXFLAGS += $(EXTRA_CXXFLAGS)
+CXXFLAGS += -DSGX_SECTIONS_TRACE=$(SGX_SECTIONS_TRACE)
 
 CPPFLAGS := -I$(COMMON_DIR)/inc/internal \
             -I$(COMMON_DIR)/inc          \

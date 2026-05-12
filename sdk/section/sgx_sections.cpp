@@ -8,6 +8,22 @@
 #include "trts_inst.h"
 #include <string.h>
 
+/*
+ * Debug/tracing for this file (OCALL-based printf). Off by default; define
+ * SGX_SECTIONS_TRACE to 1 before including this translation unit or via -D
+ * when debugging MUSE #PF / EACCEPTCOPY paths.
+ */
+#ifndef SGX_SECTIONS_TRACE
+#define SGX_SECTIONS_TRACE 0
+#endif
+#if SGX_SECTIONS_TRACE
+extern "C" int printf(const char *fmt, ...);
+#define SGX_SECTIONS_TRACE_PRINTF_IMPL printf
+#define SGX_SECTIONS_TRACE_PRINTF(...) SGX_SECTIONS_TRACE_PRINTF_IMPL(__VA_ARGS__)
+#else
+#define SGX_SECTIONS_TRACE_PRINTF(...) ((void)0)
+#endif
+
 extern uint64_t *enclave_ptr;
 extern uint64_t enclave_ptr_size;
 
@@ -16,8 +32,6 @@ extern uint64_t g_enclave_size;
 
 /* SI_FLAG_PENDING in arch.h matches EMA pending bit used by sgx-emm (ema_t / sgx_mm_commit_data path). */
 uint8_t __attribute__((section(SGX_HASH_SEC_NAME))) sgx_hash_sec_buf[SGX_HASH_SEC_SIZE] __attribute__((used, aligned (MUSE_PAGE_SIZE))) = {};
-
-// extern "C" int printf(const char *fmt, ...);
 
 /* Provided by libsgx_trts (sdk/trts/ema_rt.c).  Thin wrapper that OCALLs into
  * urts -> enclave_modify; bypasses the trusted EMM EMA tree which does not
@@ -41,8 +55,8 @@ static sgx_status_t find_hash_entry(
 {
     if (hash_sec == NULL || out_entry == NULL || hash_sec->num_entries == 0)
     {
-        // printf("[<sgx_sections.cpp>]Invalid parameter or empty hash section: hash_sec=%p, out_entry=%p, num_entries=%lu\n",
-        //        (void*)hash_sec, (void*)out_entry, hash_sec ? hash_sec->num_entries : 0);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Invalid parameter or empty hash section: hash_sec=%p, out_entry=%p, num_entries=%lu\n",
+               (void*)hash_sec, (void*)out_entry, hash_sec ? hash_sec->num_entries : 0);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
@@ -51,8 +65,8 @@ static sgx_status_t find_hash_entry(
     uint64_t index = 0;
     while (offset > 0)
     {
-        // printf("[<sgx_sections.cpp>]find_hash_entry: index=%lu, offset=%lu, entry_va=%p, target_va=%p\n",
-        //        index, offset, (void*)entries[index].page_va, (void*)aligned_page_va);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]find_hash_entry: index=%lu, offset=%lu, entry_va=%p, target_va=%p\n",
+               index, offset, (void*)entries[index].page_va, (void*)aligned_page_va);
         if (index + offset - 1 < hash_sec->num_entries &&
             entries[index + offset - 1].page_va <= aligned_page_va)
         {
@@ -62,7 +76,7 @@ static sgx_status_t find_hash_entry(
     }
     if (index == 0 || entries[index - 1].page_va != aligned_page_va)
     {
-        // printf("[<sgx_sections.cpp>]find_hash_entry: Failed to find hash entry for target_va=%p, entries[index - 1].page_va=%p\n", (void*)aligned_page_va, (void*)entries[index - 1].page_va);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]find_hash_entry: Failed to find hash entry for target_va=%p, entries[index - 1].page_va=%p\n", (void*)aligned_page_va, (void*)entries[index - 1].page_va);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
@@ -78,7 +92,7 @@ static sgx_status_t derive_4k_page_sec_info_flags(
 {
     if (hash_sec == NULL || entry == NULL || sec_info_flags == NULL)
     {
-        // printf("[<sgx_sections.cpp>]Invalid parameter: hash_sec=%p, entry=%p, sec_info_flags=%p\n", (void*)hash_sec, (void*)entry, (void*)sec_info_flags);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Invalid parameter: hash_sec=%p, entry=%p, sec_info_flags=%p\n", (void*)hash_sec, (void*)entry, (void*)sec_info_flags);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
@@ -163,7 +177,7 @@ sgx_status_t sgx_hash_derive_page_va_hash(
 
     sgx_hash_section_t* hash_sec = (sgx_hash_section_t*)sgx_hash_sec_buf;
     if (hash == nullptr || !is_valid_page_shift(page_shift)) {
-        // printf("[<sgx_sections.cpp>]Invalid parameter: hash=%p, page_shift=%u\n", (void*)hash, page_shift);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Invalid parameter: hash=%p, page_shift=%u\n", (void*)hash, page_shift);
         return SGX_ERROR_INVALID_PARAMETER;
     }
     // pf handler logic: skip thorough validation checks
@@ -192,51 +206,52 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
 {
     if (!is_valid_page_shift(page_shift))
     {
-        // printf("[<sgx_sections.cpp>]Invalid page shift: %u\n", page_shift);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Invalid page shift: %u\n", page_shift);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
     const uint64_t page_size = 1ULL << page_shift;
     if (page_size > UINT32_MAX)
     {
-        // printf("[<sgx_sections.cpp>]Page size too large: %lu\n", page_size);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Page size too large: %lu\n", page_size);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
     if (enclave_ptr == NULL || enclave_ptr_size < page_size)
     {
-        // printf("[<sgx_sections.cpp>]Invalid enclave_ptr or size: %p, %lu\n", (void*)enclave_ptr, enclave_ptr_size);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Invalid enclave_ptr or size: %p, %lu pagesize=%lu\n", (void*)enclave_ptr, enclave_ptr_size, page_size);
         return SGX_ERROR_UNEXPECTED;
     }
     if (!sgx_is_outside_enclave((const void *)enclave_ptr, page_size))
     {
-        // printf("[<sgx_sections.cpp>]enclave_ptr points inside enclave: %p\n", (void*)enclave_ptr);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]enclave_ptr points inside enclave: %p\n", (void*)enclave_ptr);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
     if (page_size > sizeof(trusted_page_copy))
     {
-        // printf("[<sgx_sections.cpp>]Page size exceeds trusted_page_copy buffer: %lu\n", page_size);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Page size exceeds trusted_page_copy buffer: %lu\n", page_size);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
+    SGX_SECTIONS_TRACE_PRINTF("\n");
     if (memcpy_s(trusted_page_copy, sizeof(trusted_page_copy), (const void *)enclave_ptr, page_size) != 0)
     {
-        // printf("[<sgx_sections.cpp>]Failed to copy enclave ptr to trusted buffer\n");
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Failed to copy enclave ptr to trusted buffer\n");
         return SGX_ERROR_UNEXPECTED;
     }
-    // printf("[<sgx_sections.cpp>]enclave_ptr: ");
-    // for (size_t i = 0; i < 16; i++)
-    // {
-    //     printf("%02x", enclave_ptr[i]);
-    // }
-    // printf("\n");
+    SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]enclave_ptr: ");
+    for (size_t i = 0; i < 16; i++)
+    {
+        SGX_SECTIONS_TRACE_PRINTF("%02x", enclave_ptr[i]);
+    }
+    SGX_SECTIONS_TRACE_PRINTF("\n");
 
     uint8_t expected_hash[SGX_HASH_SIZE] = {0};
     sgx_status_t ret = sgx_hash_derive_page_va_hash(page_va, page_shift, expected_hash, out_entry);
     if (ret != SGX_SUCCESS)
     {
-        // printf("[<sgx_sections.cpp>]Failed to derive expected hash for page_va: 0x%lx, ret: %x\n", page_va, ret);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Failed to derive expected hash for page_va: 0x%lx, ret: %x\n", page_va, ret);
         return ret;
     }
 
@@ -244,23 +259,23 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
     ret = sgx_sha256_msg(trusted_page_copy, (uint32_t)page_size, &actual_hash);
     if (ret != SGX_SUCCESS)
     {
-        // printf("[<sgx_sections.cpp>]Failed to compute SHA256 hash\n");
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Failed to compute SHA256 hash\n");
         return ret;
     }
 
     if (memcmp(expected_hash, actual_hash, SGX_HASH_SIZE) != 0)
     {
-        // printf("[<sgx_sections.cpp>]Hash mismatch for page_va: 0x%lx\n", page_va);
-        // printf("[<sgx_sections.cpp>]Expected hash: ");
-        // for (size_t i = 0; i < SGX_HASH_SIZE; i++)      {
-        //     printf("%02x", expected_hash[i]);
-        // }
-        // printf("\n");
-        // printf("[<sgx_sections.cpp>]Actual hash: ");
-        // for (size_t i = 0; i < SGX_HASH_SIZE; i++)      {
-        //     printf("%02x", actual_hash[i]);
-        // }
-        // printf("\n");
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Hash mismatch for page_va: 0x%lx\n", page_va);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Expected hash: ");
+        for (size_t i = 0; i < SGX_HASH_SIZE; i++)      {
+            SGX_SECTIONS_TRACE_PRINTF("%02x", expected_hash[i]);
+        }
+        SGX_SECTIONS_TRACE_PRINTF("\n");
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Actual hash: ");
+        for (size_t i = 0; i < SGX_HASH_SIZE; i++)      {
+            SGX_SECTIONS_TRACE_PRINTF("%02x", actual_hash[i]);
+        }
+        SGX_SECTIONS_TRACE_PRINTF("\n");
         return SGX_ERROR_MAC_MISMATCH;
     }
 
@@ -269,15 +284,14 @@ static sgx_status_t verify_enclave_ptr_page(uint64_t page_va, uint32_t page_shif
 
 sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page_shift)
 {
-    // printf("[<sgx_sections.cpp>]sgx_pf_eacceptcopy_from_enclave_ptr called\n");
-    // printf("[<sgx_sections.cpp>]real va: %lx\n", page_va - g_enclave_base);
+    SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]sgx_pf_eacceptcopy_from_enclave_ptr called\n");
     if (!is_valid_page_shift(page_shift))
     {
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
     const uint64_t page_size = 1ULL << page_shift;
-    const uint64_t aligned_page_va = ((page_va - g_enclave_base) & ~(page_size - 1));
+    const uint64_t aligned_page_va = (page_va - g_enclave_base) & ~(page_size - 1);
     const muse_page_hash_t* entry = NULL;
     /*
      * sgx-emm (design_docs/SGX_EMM.md): on #PF in a MUSE/EDMM region, the trusted path verifies
@@ -285,7 +299,7 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
      * do_eacceptcopy @ trts_inst.h: (sec_info, dest enclave VA, src linear address of 4K copy).
      */
     sgx_status_t ret = verify_enclave_ptr_page(aligned_page_va, page_shift, &entry);
-    // printf("[<sgx_sections.cpp>]verify_enclave_ptr_page ret: %x\n", ret);
+    SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]verify_enclave_ptr_page ret: %x\n", ret);
     if (ret != SGX_SUCCESS)
     {
         return ret;
@@ -297,15 +311,15 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
     for (uint64_t page_off = 0; page_off < page_size; page_off += MUSE_PAGE_SIZE)
     {
         const uint64_t page_va_4k = aligned_page_va + page_off;
-        // if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
-        // {
-        //     printf("[<sgx_sections.cpp>]Page VA 0x%lx not present in hash bitmap, skipping EACCEPTCOPY\n", page_va_4k);
-        //     continue;
-        // }
+        if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
+        {
+            SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Page VA 0x%lx not present in hash bitmap, skipping EACCEPTCOPY\n", page_va_4k);
+            continue;
+        }
 
         uint64_t page_sec_info_flags = entry->sec_info_flags;
         ret = derive_4k_page_sec_info_flags(hash_sec, entry, page_va_4k, &page_sec_info_flags);
-        // printf("[<sgx_sections.cpp>]Derive sec_info flags for page VA 0x%lx, ret: %x\n", page_va_4k, ret);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Derive sec_info flags for page VA 0x%lx, ret: %x\n", page_va_4k, ret);
         if (ret != SGX_SUCCESS)
         {
             return ret;
@@ -330,17 +344,18 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
 
         const size_t src = (size_t)(src_base + page_off);
 
-        // printf("[<sgx_sections.cpp>]Trying EACCEPTCOPY\n");
-        // printf("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, secinfo_addr: %p, sec_info.flags 0x%lx, src_content:\n",
-        //        (page_va_4k + g_enclave_base), (void*)src, (void*)&sec_info, sec_info.flags);
-        // for (size_t i = 0; i < 16 && i < page_size; i += 4)
-        // {
-        //     printf("  %04lx: %02x%02x%02x%02x\n", i, ((uint8_t*)src)[i], ((uint8_t*)src)[i + 1], ((uint8_t*)src)[i + 2], ((uint8_t*)src)[i + 3]);
-        // }
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Trying EACCEPTCOPY\n");
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, secinfo_addr: %p, sec_info.flags 0x%lx, src_content:\n",
+               (page_va_4k + g_enclave_base), (void*)src, (void*)&sec_info, sec_info.flags);
+        for (size_t i = 0; i < 16 && i < page_size; i += 4)
+        {
+            SGX_SECTIONS_TRACE_PRINTF("  %04lx: %02x%02x%02x%02x\n", i, ((uint8_t*)src)[i], ((uint8_t*)src)[i + 1], ((uint8_t*)src)[i + 2], ((uint8_t*)src)[i + 3]);
+        }
+
 
         int ret_eaccept = do_eacceptcopy(&sec_info, (size_t)(page_va_4k + g_enclave_base), src);
-        // printf("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, sec_info.flags 0x%lx, ret: %d\n",
-            //    page_va_4k, (void*)src, sec_info.flags, ret_eaccept);
+        // SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, sec_info.flags 0x%lx, ret: %d\n",
+        //        page_va_4k, (void*)src, sec_info.flags, ret_eaccept);
         if (ret_eaccept != 0)
         {
             return SGX_ERROR_UNEXPECTED;
@@ -371,8 +386,8 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
                 MUSE_PAGE_SIZE,
                 from_flags,
                 to_flags);
-            // printf("[<sgx_sections.cpp>]sgx_mm_modify_ocall(page_va=0x%lx, RWX->RX) ret: %d\n",
-            //        (page_va_4k + g_enclave_base), mod_ret);
+            SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]sgx_mm_modify_ocall(page_va=0x%lx, RWX->RX) ret: %d\n",
+                   (page_va_4k + g_enclave_base), mod_ret);
             /* Non-fatal: EPCM is already R|X from EACCEPTCOPY; this OCALL
              * is a best-effort PTE/kernel-tracking sync.  Don't fail the
              * fault handler if it returns non-zero. */
@@ -396,14 +411,14 @@ static int pf_exception_handler(sgx_exception_info_t* info)
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
-    // printf("[<sgx_sections.cpp>]PF exception handler invoked! valid: %x, vector: %d\n",
-    //        info->exception_valid, info->exception_vector);
+    SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]PF exception handler invoked! valid: %x, vector: %d\n",
+           info->exception_valid, info->exception_vector);
 
     if (sgx_pf_eacceptcopy_from_enclave_ptr(
             info->exinfo.faulting_address,
             SGX_HASH_PAGE_SHIFT_DEFAULT) == SGX_SUCCESS)
     {
-        // printf("[<sgx_sections.cpp>]PF exception handled by VEH successfully\n");
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]PF exception handled by VEH successfully\n");
         return EXCEPTION_CONTINUE_EXECUTION;
     }
 
@@ -412,7 +427,7 @@ static int pf_exception_handler(sgx_exception_info_t* info)
 
 sgx_status_t sgx_muse_trusted_register_pf_exception_handler(void)
 {
-    // printf("[<sgx_sections.cpp>]Registering PF exception handler\n");
+    SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Registering PF exception handler\n");
     static void* s_pf_handler_token = NULL;
 
     if (s_pf_handler_token != NULL)

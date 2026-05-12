@@ -40,75 +40,14 @@
 #include "prd_css_util.h"
 #include "se_memcpy.h"
 #include "se_detect.h"
+#include "se_trace.h"
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include "se_detect.h"
 
 #define EDMM_ENABLE_BIT 0x1ULL
 #define ARCH_REQ_XCOMP_PERM 0x1023
 extern "C" int arch_prctl(int code, unsigned long addr);
-
-static void dump_enclave_proc_maps(CEnclave *enclave)
-{
-    if (enclave == NULL)
-    {
-        return;
-    }
-
-    const unsigned long long enclave_base =
-        (unsigned long long)(uintptr_t)enclave->get_start_address();
-    const unsigned long long enclave_size =
-        (unsigned long long)enclave->get_size();
-    const unsigned long long enclave_end = enclave_base + enclave_size;
-
-    FILE *maps = fopen("/proc/self/maps", "r");
-    if (maps == NULL)
-    {
-        SE_TRACE(SE_TRACE_WARNING, "failed to open /proc/self/maps for enclave layout dump\n");
-        return;
-    }
-
-    SE_TRACE(SE_TRACE_WARNING,
-             "enclave proc maps: enclave_id=0x%llX, base=0x%016llX, end=0x%016llX, size=0x%016llX\n",
-             (unsigned long long)enclave->get_enclave_id(),
-             enclave_base,
-             enclave_end,
-             enclave_size);
-
-    char line[1024] = {0};
-    unsigned int match_count = 0;
-    while (fgets(line, (int)sizeof(line), maps) != NULL)
-    {
-        unsigned long long start = 0;
-        unsigned long long end = 0;
-        if (sscanf(line, "%llx-%llx", &start, &end) != 2)
-        {
-            continue;
-        }
-
-        if (end <= enclave_base || start >= enclave_end)
-        {
-            continue;
-        }
-
-        ++match_count;
-        SE_TRACE(SE_TRACE_WARNING,
-                 "\t[%02u] 0x%016llX-0x%016llX (+0x%016llX) %s",
-                 match_count,
-                 start,
-                 end,
-                 start - enclave_base,
-                 line);
-    }
-
-    if (match_count == 0)
-    {
-        SE_TRACE(SE_TRACE_WARNING, "\tno /proc/self/maps range overlaps current enclave\n");
-    }
-
-    fclose(maps);
-}
 
 
 bool EnclaveCreatorHW::use_se_hw() const
@@ -153,21 +92,7 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
     info.enclave_ptr = enclave_ptr;
     info.enclave_ptr_size = ENCLAVE_INIT_PTR_BUF_SIZE;
 
-    dump_enclave_proc_maps(enclave);
-
-
     int status = enclave->ecall(ECMD_INIT_ENCLAVE, NULL, reinterpret_cast<void *>(&info));
-    if (status == SGX_ERROR_ENCLAVE_LOST)
-    {
-        SE_TRACE(SE_TRACE_WARNING,
-                 "ECMD_INIT_ENCLAVE debug: enclave->ecall returned SGX_ERROR_ENCLAVE_LOST\n");
-    }
-    else if (status != SGX_SUCCESS)
-    {
-        SE_TRACE(SE_TRACE_WARNING,
-                 "ECMD_INIT_ENCLAVE debug: enclave->ecall returned non-success status=0x%x\n",
-                 status);
-    }
     //free the tcs used by initialization;
     
     enclave->get_thread_pool()->reset();
@@ -176,7 +101,7 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
     //The upper layer code will re-create enclave based on SGX_ERROR_ENCLAVE_LOST.
     if(SGX_SUCCESS == status || SGX_ERROR_ENCLAVE_LOST == status)
     {
-        SE_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave, status: 0x%x\n", status);
+        //SE_URTS_TRACE(SE_TRACE_DEBUG, "Successfully initialized the enclave, status: 0x%x\n", status);
         return status;
     }
     else
@@ -185,7 +110,6 @@ int EnclaveCreatorHW::initialize(sgx_enclave_id_t enclave_id)
         enclave->set_write_buffer(NULL);
         //For other error code, may be caused by tRTS bug, or caused by attacker,
         //so we just return SGX_ERROR_UNEXPECTED.
-        SE_TRACE(SE_TRACE_WARNING, "initialize enclave failed\n");
         return SGX_ERROR_UNEXPECTED;
     }
 }
@@ -201,7 +125,6 @@ int EnclaveCreatorHW::get_misc_attr(sgx_misc_attribute_t *sgx_misc_attr, metadat
 
     if(SGX_XFRM_LEGACY != tmp)
     {
-        SE_TRACE(SE_TRACE_WARNING, "fp/sse attributes is a must in attributes\n");
         return SGX_ERROR_INVALID_ATTRIBUTE;
     }
 
@@ -236,14 +159,14 @@ int EnclaveCreatorHW::get_misc_attr(sgx_misc_attribute_t *sgx_misc_attr, metadat
     if((enclave_css->body.attribute_mask.xfrm & secs_attr->xfrm)
             != (enclave_css->body.attribute_mask.xfrm & enclave_css->body.attributes.xfrm))
     {
-        SE_TRACE(SE_TRACE_WARNING, "secs attributes.xfrm does NOT match signature attributes.xfrm\n");
+    //     SE_TRACE(SE_TRACE_WARNING, "secs attributes.xfrm does NOT match signature attributes.xfrm\n");
         return SGX_ERROR_INVALID_ATTRIBUTE;
     }
     //Debug bit has been checked before. For other attributes, check the signature structure flags attribute restrictions.
     if((enclave_css->body.attribute_mask.flags & secs_attr->flags)
             != (enclave_css->body.attribute_mask.flags & enclave_css->body.attributes.flags))
     {
-        SE_TRACE(SE_TRACE_WARNING, "secs attributes.flag does NOT match signature attributes.flag\n");
+        // SE_TRACE(SE_TRACE_WARNING, "secs attributes.flag does NOT match signature attributes.flag\n");
         return SGX_ERROR_INVALID_ATTRIBUTE;
     }
 
@@ -262,22 +185,22 @@ int EnclaveCreatorHW::get_misc_attr(sgx_misc_attribute_t *sgx_misc_attr, metadat
     //if the enclave requires aex notify support, need to check the platform supports edeccssa or not
     if(((secs_attr->flags & SGX_FLAGS_AEX_NOTIFY) == SGX_FLAGS_AEX_NOTIFY) && (is_edeccssa_supported() == false))
     {
-        SE_TRACE(SE_TRACE_WARNING, "the enclave requires AEX Notify support, but the platform doesn't support EDECCSSA.\n");
+        // SE_TRACE(SE_TRACE_WARNING, "the enclave requires AEX Notify support, but the platform doesn't support EDECCSSA.\n");
         return SGX_ERROR_UNEXPECTED;
     }
 
     //if the enclave requires aex notify support, need to check the platform supports avx or not
     if(((secs_attr->flags & SGX_FLAGS_AEX_NOTIFY) == SGX_FLAGS_AEX_NOTIFY) && ((secs_attr->xfrm & SGX_XFRM_AVX) != SGX_XFRM_AVX))
     {
-        SE_TRACE(SE_TRACE_WARNING, "the enclave requires AEX Notify support, but the platform doesn't support AVX.\n");
+        // SE_TRACE(SE_TRACE_WARNING, "the enclave requires AEX Notify support, but the platform doesn't support AVX.\n");
         return SGX_ERROR_UNEXPECTED;
     }
 
     // try to use maximum ablity of cpu
-    SE_TRACE(SE_TRACE_DEBUG, "se_cap.misc_select: 0x%x\n", se_cap.misc_select);
-    SE_TRACE(SE_TRACE_DEBUG, "enclave_css->body.misc_select: 0x%x\n", enclave_css->body.misc_select);
-    SE_TRACE(SE_TRACE_DEBUG, "enclave_css->body.misc_mask: 0x%x\n", enclave_css->body.misc_mask);
-    SE_TRACE(SE_TRACE_DEBUG, "metadata->desired_misc_select: 0x%x\n", metadata->desired_misc_select);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "se_cap.misc_select: 0x%x\n", se_cap.misc_select);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "enclave_css->body.misc_select: 0x%x\n", enclave_css->body.misc_select);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "enclave_css->body.misc_mask: 0x%x\n", enclave_css->body.misc_mask);
+    //SE_URTS_TRACE(SE_TRACE_DEBUG, "metadata->desired_misc_select: 0x%x\n", metadata->desired_misc_select);
     sgx_misc_attr->misc_select = se_cap.misc_select & (enclave_css->body.misc_select | metadata->desired_misc_select);
 
     if ((sgx_misc_attr->misc_select & enclave_css->body.misc_mask) !=
