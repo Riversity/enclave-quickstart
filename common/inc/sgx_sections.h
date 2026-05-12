@@ -9,11 +9,16 @@ extern "C" {
 #include <sgx_report.h>
 #include <sgx_error.h>
 #include <sgx_mm.h>
+#include "page_shift.h"
+
+#define SGX_CORE_SEC_NAME      ".sgx_core"
+#define SGX_MUSE_SEC_NAME      ".sgx_muse"
+#define SGX_HASH_SEC_NAME      ".sgx_hash"
 
 #define SGX_HASH_SEC_SIZE 0x282000
-#define SGX_HASH_PAGE_SHIFT_MIN 12
+#define SGX_HASH_PAGE_SHIFT_MIN SE_PAGE_SHIFT
 #define SGX_HASH_PAGE_SHIFT_MAX 31
-#define SGX_HASH_PAGE_SHIFT_DEFAULT 12
+#define SGX_HASH_PAGE_SHIFT_DEFAULT SE_PAGE_SHIFT
 #define MUSE_PAGE_SIZE (0x1000)  // 4KB
 
 typedef struct _muse_page_seg_t {

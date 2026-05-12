@@ -33,6 +33,7 @@
 #define _UTIL_H_
 
 #include "arch.h"
+#include "page_shift.h"
 #include <assert.h>
 
 #ifdef __cplusplus
@@ -46,7 +47,6 @@
 #define DIFF(p1, p2)        (assert((size_t)(p1) >= (size_t)(p2)), ((size_t)(p1) - (size_t)(p2)))
 #define DIFF64(p1, p2)      (assert((uint64_t)(p1) >= (uint64_t)(p2)), ((uint64_t)(p1) - (uint64_t)(p2)))
 
-#define SE_PAGE_SHIFT       12
 #define SE_BULK_PAGE_FRAME_SHIFT 4
 #define SE_BULK_PAGE_FRAME_SIZE (1 << SE_BULK_PAGE_FRAME_SHIFT)
 #define SE_BULK_PAGE_FRAME_MASK (SE_BULK_PAGE_FRAME_SIZE-1)
