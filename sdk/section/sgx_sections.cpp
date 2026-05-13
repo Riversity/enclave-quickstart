@@ -311,11 +311,11 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
     for (uint64_t page_off = 0; page_off < page_size; page_off += MUSE_PAGE_SIZE)
     {
         const uint64_t page_va_4k = aligned_page_va + page_off;
-        if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
-        {
-            SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Page VA 0x%lx not present in hash bitmap, skipping EACCEPTCOPY\n", page_va_4k);
-            continue;
-        }
+        // if (!hash_bitmap_has_page_4k(hash_sec, page_va_4k))
+        // {
+        //     SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]Page VA 0x%lx not present in hash bitmap, skipping EACCEPTCOPY\n", page_va_4k);
+        //     continue;
+        // }
 
         uint64_t page_sec_info_flags = entry->sec_info_flags;
         ret = derive_4k_page_sec_info_flags(hash_sec, entry, page_va_4k, &page_sec_info_flags);

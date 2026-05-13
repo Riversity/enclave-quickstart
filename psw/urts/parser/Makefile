@@ -59,6 +59,8 @@ CXXFLAGS += -I$(COMMON_DIR)/inc/         \
             -I.                          \
             -I..
 
+elf32parser.o elf64parser.o: elfparser.cpp
+
 .PHONY: all
 all: $(OBJS)
 	$(AR) rcs $(TARGET) $^
