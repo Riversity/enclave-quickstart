@@ -35,6 +35,7 @@ CFLAGS += -Werror -D_GNU_SOURCE -fPIC
 CFLAGS += $(ADDED_INC)
 
 CPPFLAGS := -I$(SGX_HEADER_DIR) \
+            -I$(COMMON_DIR)/inc \
             -I$(COMMON_DIR)/inc/internal
 
 OBJS := se_memory.o \

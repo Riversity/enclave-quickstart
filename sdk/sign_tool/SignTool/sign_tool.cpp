@@ -241,6 +241,161 @@ void test_data_written_to_file(const char* file_name, uint64_t file_offset)
     close_handle(fh);
 }
 
+static bool add_overflows_u64(uint64_t a, uint64_t b, uint64_t *out)
+{
+    if (UINT64_MAX - a < b)
+    {
+        return true;
+    }
+    *out = a + b;
+    return false;
+}
+
+static bool file_range_in_map(const map_handle_t *map, uint64_t file_offset, uint64_t size)
+{
+    if (map == NULL || file_offset > (uint64_t)map->length)
+    {
+        return false;
+    }
+    return size <= (uint64_t)map->length - file_offset;
+}
+
+template<typename EhdrT, typename PhdrT>
+static const PhdrT *find_load_segment_containing_page_t(const map_handle_t *map, uint64_t page_rva)
+{
+    if (map == NULL || map->base_addr == NULL || map->length < sizeof(EhdrT))
+    {
+        se_trace(SE_TRACE_ERROR, "Invalid ELF map while copying MUSE page 0x%llx\n", page_rva);
+        return NULL;
+    }
+
+    const EhdrT *ehdr = (const EhdrT *)map->base_addr;
+    if (!IS_ELF(*ehdr) || ehdr->e_phoff == 0 || ehdr->e_phnum == 0 ||
+        ehdr->e_phentsize != sizeof(PhdrT))
+    {
+        se_trace(SE_TRACE_ERROR,
+                 "Invalid ELF program header table while copying MUSE page 0x%llx: phoff=0x%llx phnum=%u phentsize=%u expected=%zu\n",
+                 page_rva, (unsigned long long)ehdr->e_phoff, ehdr->e_phnum,
+                 ehdr->e_phentsize, sizeof(PhdrT));
+        return NULL;
+    }
+
+    const uint64_t phdr_bytes = (uint64_t)ehdr->e_phentsize * (uint64_t)ehdr->e_phnum;
+    if (!file_range_in_map(map, ehdr->e_phoff, phdr_bytes))
+    {
+        se_trace(SE_TRACE_ERROR,
+                 "ELF program header table is outside mapped file while copying MUSE page 0x%llx: phoff=0x%llx bytes=0x%llx map=0x%llx\n",
+                 page_rva, (unsigned long long)ehdr->e_phoff,
+                 (unsigned long long)phdr_bytes, (unsigned long long)map->length);
+        return NULL;
+    }
+
+    const PhdrT *segments = (const PhdrT *)(map->base_addr + ehdr->e_phoff);
+    for (uint64_t i = 0; i < (uint64_t)ehdr->e_phnum; ++i)
+    {
+        const PhdrT *segment = &segments[i];
+        if (segment->p_type != PT_LOAD || segment->p_memsz == 0)
+        {
+            continue;
+        }
+
+        uint64_t segment_mem_end = 0;
+        if (add_overflows_u64(segment->p_vaddr, segment->p_memsz, &segment_mem_end))
+        {
+            continue;
+        }
+
+        const uint64_t segment_start = TRIM_TO_PAGE(segment->p_vaddr);
+        const uint64_t segment_end = ROUND_TO_PAGE(segment_mem_end);
+        if (page_rva >= segment_start && page_rva < segment_end)
+        {
+            return segment;
+        }
+    }
+
+    se_trace(SE_TRACE_ERROR, "No PT_LOAD segment contains MUSE page 0x%llx\n", page_rva);
+    return NULL;
+}
+
+template<typename EhdrT, typename PhdrT>
+static bool copy_elf_page_by_rva_t(const map_handle_t *map, uint64_t page_rva, uint8_t *page_buf, uint64_t page_size)
+{
+    assert((page_rva & (SE_PAGE_SIZE - 1)) == 0);
+    if (page_size != SE_PAGE_SIZE)
+    {
+        return false;
+    }
+
+    const PhdrT *segment = find_load_segment_containing_page_t<EhdrT, PhdrT>(map, page_rva);
+    if (segment == NULL)
+    {
+        return false;
+    }
+
+    memset(page_buf, 0, (size_t)page_size);
+
+    uint64_t page_end = 0;
+    uint64_t segment_mem_end = 0;
+    uint64_t file_backed_end = 0;
+    if (add_overflows_u64(page_rva, page_size, &page_end) ||
+        add_overflows_u64(segment->p_vaddr, segment->p_memsz, &segment_mem_end) ||
+        add_overflows_u64(segment->p_vaddr, segment->p_filesz, &file_backed_end))
+    {
+        return false;
+    }
+
+    const uint64_t copy_start = (page_rva > segment->p_vaddr) ? page_rva : segment->p_vaddr;
+    const uint64_t copy_limit = (segment_mem_end < file_backed_end) ? segment_mem_end : file_backed_end;
+    const uint64_t copy_end = (page_end < copy_limit) ? page_end : copy_limit;
+    if (copy_start >= copy_end)
+    {
+        return true;
+    }
+
+    const uint64_t segment_delta = copy_start - segment->p_vaddr;
+    uint64_t file_offset = 0;
+    if (add_overflows_u64(segment->p_offset, segment_delta, &file_offset) ||
+        !file_range_in_map(map, file_offset, copy_end - copy_start))
+    {
+        se_trace(SE_TRACE_ERROR,
+                 "MUSE page file copy is outside mapped ELF: rva=0x%llx file_offset=0x%llx size=0x%llx map=0x%llx segment=(off=0x%llx vaddr=0x%llx filesz=0x%llx memsz=0x%llx)\n",
+                 page_rva, (unsigned long long)file_offset,
+                 (unsigned long long)(copy_end - copy_start),
+                 (unsigned long long)map->length,
+                 (unsigned long long)segment->p_offset,
+                 (unsigned long long)segment->p_vaddr,
+                 (unsigned long long)segment->p_filesz,
+                 (unsigned long long)segment->p_memsz);
+        return false;
+    }
+
+    uint8_t *dst = page_buf + (copy_start - page_rva);
+    return memcpy_s(dst, (size_t)(page_size - (copy_start - page_rva)),
+                    map->base_addr + file_offset, (size_t)(copy_end - copy_start)) == 0;
+}
+
+static bool copy_elf_page_by_rva(const map_handle_t *map, uint64_t page_rva, uint8_t *page_buf, uint64_t page_size)
+{
+    if (map == NULL || map->base_addr == NULL || map->length < EI_NIDENT)
+    {
+        return false;
+    }
+
+    const unsigned char elf_class = map->base_addr[EI_CLASS];
+    if (elf_class == ELFCLASS64)
+    {
+        return copy_elf_page_by_rva_t<Elf64_Ehdr, Elf64_Phdr>(map, page_rva, page_buf, page_size);
+    }
+    if (elf_class == ELFCLASS32)
+    {
+        return copy_elf_page_by_rva_t<Elf32_Ehdr, Elf32_Phdr>(map, page_rva, page_buf, page_size);
+    }
+
+    se_trace(SE_TRACE_ERROR, "Unsupported ELF class %u while copying MUSE page 0x%llx\n",
+             elf_class, page_rva);
+    return false;
+}
+
 
 
 /**
@@ -296,16 +451,6 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
         return false;
     }
 
-    // (elfparser.h get_sections without core and calculate hash of them)
-
-    std::vector<Section *> sections = parser->get_sections();
-
-    // Sort sections by rva so aligned hash-unit pages are enumerated in ascending order.
-    std::sort(sections.begin(), sections.end(),
-              [](const Section* a, const Section* b) {
-                  return a->get_rva() < b->get_rva();
-              });
-
     // get hash_section
     const Section* hash_section = parser->get_hash_section();
 
@@ -317,87 +462,52 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
 
     std::vector<muse_page_hash_t> hashed_pages;
     std::vector<muse_page_seg_t> all_segs;
-    hashed_pages.reserve(sections.size() * 2);
-    all_segs.reserve(sections.size() * 2);
+    const auto& muse_ranges = parser->get_muse_sections_ranges();
+    hashed_pages.reserve(muse_ranges.size() * 2);
+    all_segs.reserve(muse_ranges.size() * 2);
 
-    // Scratch buffer used to assemble one hash unit from (possibly) multiple sections.
     std::vector<uint8_t> page_buf((size_t)hash_unit_size_u64, 0);
     unsigned int digest_len = SGX_HASH_SIZE;
-    bool any_hashed = false;
-    uint64_t max_hashed_page_start = 0; // track across sections to dedup reverse-order pages
 
-    for (size_t i = 0; i < sections.size(); ++i) {
-        Section* sec = sections[i];
-        const uint64_t sec_page_start = sec->get_rva() & hash_unit_mask;
-        const uint64_t sec_page_end = (sec->get_rva() + sec->virtual_size() + hash_unit_size_u64 - 1) & hash_unit_mask;
+    for (const auto& range : muse_ranges) {
+        const uint64_t range_start = std::get<0>(range);
+        const uint64_t range_end = std::get<1>(range);
+        const uint32_t sec_info_flags = std::get<2>(range);
+        const uint64_t sec_page_start = range_start & hash_unit_mask;
+        const uint64_t sec_page_end = (range_end + hash_unit_size_u64 - 1) & hash_unit_mask;
 
-        se_trace(SE_TRACE_DEBUG, "Hashing page at rva 0x%llx\n", sec_page_start);
+        se_trace(SE_TRACE_DEBUG, "Hashing MUSE range rva [0x%llx, 0x%llx)\n",
+                 range_start, range_end);
 
         for (uint64_t page_start = sec_page_start; page_start < sec_page_end;
              page_start += hash_unit_size_u64) {
-            // Pages inside each section are monotonically ascending; across sections
-            // (sorted by rva) a later section's first aligned page can revisit an
-            // already-hashed one, so dedup against the running max.
-            if (any_hashed && page_start <= max_hashed_page_start) {
-                continue;
-            }
-            max_hashed_page_start = page_start;
-            any_hashed = true;
-
             if (!parser->is_in_muse_interval(page_start)) {
                 continue;
             }
 
-            // Assemble this hash unit from every section that overlaps it and
-            // append each overlapping (va, size, flags) to the centralized segs list.
-            std::fill(page_buf.begin(), page_buf.end(), 0);
+            if (!copy_elf_page_by_rva(mh.get(), page_start, page_buf.data(), hash_unit_size_u64))
+            {
+                se_trace(SE_TRACE_ERROR, "Failed to copy PT_LOAD page at rva 0x%llx\n", page_start);
+                close_handle(fh);
+                return false;
+            }
+
             muse_page_hash_t page_hash = {};
             page_hash.page_va = page_start;
             const uint32_t seg_start_idx = (uint32_t)all_segs.size();
-            uint32_t seg_count = 0;
-            bool has_coverage = false;
-
-            for (size_t j = 0; j < sections.size(); ++j) {
-                const Section* s = sections[j];
-                const uint64_t s_rva = s->get_rva();
-                const uint64_t s_end = s_rva + s->virtual_size();
-                if (s_rva >= page_start + hash_unit_size_u64) {
-                    // sections are sorted by rva; no later section can overlap either.
-                    break;
-                }
-                if (s_end <= page_start) {
-                    continue;
-                }
-
-                const uint64_t ov_s = (s_rva > page_start) ? s_rva : page_start;
-                const uint64_t ov_e = (s_end < page_start + hash_unit_size_u64)
-                                         ? s_end : (page_start + hash_unit_size_u64);
-                const uint64_t seg_len = ov_e - ov_s;
-                std::fill(page_buf.begin(), page_buf.begin() + (ov_s - page_start), 0);
-                memcpy(page_buf.data() + (ov_s - page_start),
-                       reinterpret_cast<const uint8_t*>(s->raw_data()) + (ov_s - s_rva),
-                       (size_t)seg_len);
-                has_coverage = true;
-
-                muse_page_seg_t seg = {};
-                seg.page_va = ov_s;
-                seg.size = seg_len;
-                seg.sec_info_flags = s->get_si_flags();
-                all_segs.push_back(seg);
-                seg_count++;
-            }
-
-            if (!has_coverage) {
-                continue;
-            }
+            muse_page_seg_t seg = {};
+            seg.page_va = page_start;
+            seg.size = hash_unit_size_u64;
+            seg.sec_info_flags = sec_info_flags;
+            all_segs.push_back(seg);
             
             /*
                 hash the aligned page content using enclave_protected_key (unforgable)
                 written to hash_sections <va, hash>
             */
             page_hash.seg_idx = seg_start_idx;
-            page_hash.seg_count = seg_count;
-            page_hash.sec_info_flags = all_segs[seg_start_idx].sec_info_flags;
+            page_hash.seg_count = 1;
+            page_hash.sec_info_flags = sec_info_flags;
             sgx_status_t hash_status = hash_muse_page(
                 page_buf.data(), page_start, page_hash.sec_info_flags,
                 &digest_len, &page_hash, hash_unit_size);
@@ -408,7 +518,8 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
             }
             hashed_pages.push_back(page_hash);
         }
-        se_trace(SE_TRACE_DEBUG, "Finished hashing section at rva 0x%llx, size 0x%llx\n", sec->get_rva(), sec->virtual_size());
+        se_trace(SE_TRACE_DEBUG, "Finished hashing MUSE range rva [0x%llx, 0x%llx)\n",
+                 range_start, range_end);
     }
     // hashed_pages are already in ascending page_va order by construction; no sort needed.
 

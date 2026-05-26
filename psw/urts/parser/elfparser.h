@@ -102,6 +102,7 @@ public:
     const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const { return m_valid_ranges; }
     const std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& get_muse_sections_ranges() const { return m_muse_sections_ranges; }
     bool is_in_muse_interval(uint64_t page_start, uint64_t *interval_end = nullptr) const;
+    muse_policy_t get_muse_policy() const { return m_muse_policy; }
 
     // [cjh addition] customized sections (like hash, core)
     // const Section* get_core_section_by_name(const char *name) const;
@@ -154,6 +155,7 @@ private:
     const Section*         m_hash_section;
     uint32_t               m_muse_page_shift;
     uint64_t               m_muse_page_size;
+    muse_policy_t          m_muse_policy;
     uint64_t               m_metadata_offset;
     uint64_t               m_metadata_block_size;/*multiple metadata block size*/
 

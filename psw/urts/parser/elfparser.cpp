@@ -34,6 +34,7 @@
 #include "se_memcpy.h"
 #include "global_data.h"
 #include "metadata.h"
+#include "sgx_muse_policy.h"
 #include <cstdint>
 #include <cerrno>
 #include <sys/mman.h>
@@ -44,58 +45,125 @@
 namespace {
 static inline bool is_valid_page_shift(uint32_t page_shift)
 {
-    return page_shift >= 12 && page_shift <= 31;
+    return page_shift == SE_PAGE_SHIFT;
 }
 
 const ElfW(Shdr)* get_section_by_name(const ElfW(Ehdr) *elf_hdr, const char *name);
+si_flags_t page_attr_to_si_flags(uint32_t page_attr);
 
-const std::vector<std::string>& get_muse_interval_section_blacklist()
+static bool section_name_starts_with(const char* name, const char* prefix)
+{
+    return strncmp(name, prefix, strlen(prefix)) == 0;
+}
+
+const std::vector<std::string>& get_explicit_muse_section_names()
 {
     static const std::vector<std::string> kMuseIntervalSections = {
-        // ".interp",
-        // ".note.gnu.build-id",
-        // ".gnu.hash",
-        // ".dynsym",
-        // ".dynstr",
-        // ".gnu.version",
-        // ".gnu.version_d",
-        // ".rela.dyn",
-        // ".plt",
-        // ".plt.got",
-        ".sgx_muse_code",
-        ".sgx_muse_data",
-        // ".sgx_core",
-        // ".rodata",
-        // ".niprod",
-        // ".eh_frame_hdr",
-        // ".eh_frame",
-        // ".gcc_except_table",
-        // ".init_array",
-        // ".fini_array",
-        // ".data.rel.ro",
-        // ".dynamic",
-        // ".got",
-        // ".data",
-        // ".nipd",
-        // ".bss",
-        // ".sgx_hash",
-        // ".note.sgxmeta",
-        // ".comment",
-        // ".debug_aranges",
-        // ".debug_info",
-        // ".debug_abbrev",
-        // ".debug_line",
-        // ".debug_str",
-        // ".debug_line_str",
-        // ".debug_rnglists",
-        // ".symtab",
-        // ".strtab",
-        // ".shstrtab",
+        SGX_MUSE_CODE_SEC_NAME,
+        SGX_MUSE_DATA_SEC_NAME,
     };
     return kMuseIntervalSections;
 }
 
-void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
+static bool is_whitelist_section_name(const char* name)
+{
+    static const char* const kExactWhitelistNames[] = {
+        SGX_HASH_SEC_NAME,
+        SGX_MUSE_POLICY_SEC_NAME,
+        ".nipx",
+        ".nipd",
+        ".niprod",
+        ".init",
+        ".fini",
+        ".preinit_array",
+        ".init_array",
+        ".fini_array",
+        ".dynamic",
+        ".dynsym",
+        ".dynstr",
+        ".gnu.hash",
+        ".hash",
+        ".got",
+        ".got.plt",
+        ".plt",
+        ".plt.got",
+        ".data",
+        ".data.rel.ro",
+        ".note.sgxmeta",
+        ".interp",
+        ".note.gnu.build-id",
+        ".rodata",
+        ".eh_frame_hdr",
+        ".eh_frame",
+        ".gcc_except_table",
+    };
+
+    for (const char* whitelist_name : kExactWhitelistNames)
+    {
+        if (strcmp(name, whitelist_name) == 0)
+        {
+            return true;
+        }
+    }
+
+    static const char* const kWhitelistPrefixes[] = {
+        SGX_CORE_SEC_NAME,
+        SGX_PF_TEXT_SEC_NAME,
+        SGX_PF_RODATA_SEC_NAME,
+        SGX_PF_DATA_SEC_NAME,
+        SGX_PF_BSS_SEC_NAME,
+        ".rela.",
+        ".rel.",
+        ".gnu.version",
+    };
+
+    for (const char* prefix : kWhitelistPrefixes)
+    {
+        if (section_name_starts_with(name, prefix))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool is_inverse_policy_enabled(const ElfW(Ehdr) *elf_hdr)
+{
+    const ElfW(Shdr) *policy = get_section_by_name(elf_hdr, SGX_MUSE_POLICY_SEC_NAME);
+    if (policy == NULL || policy->sh_type == SHT_NOBITS || policy->sh_size == 0)
+    {
+        return false;
+    }
+
+    const uint8_t* policy_data = GET_PTR(const uint8_t, elf_hdr, policy->sh_offset);
+    return policy_data[0] == SGX_MUSE_POLICY_INVERSE;
+}
+
+static void add_muse_range(std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges,
+                           uint64_t start,
+                           uint64_t end,
+                           uint32_t si_flags)
+{
+    if (start >= end)
+    {
+        return;
+    }
+
+    if (!ranges.empty())
+    {
+        std::tuple<uint64_t, uint64_t, uint32_t>& last = ranges.back();
+        if (std::get<1>(last) == start && std::get<2>(last) == si_flags)
+        {
+            std::get<1>(last) = end;
+            return;
+        }
+    }
+
+    ranges.push_back(std::make_tuple(start, end, si_flags));
+}
+
+void build_explicit_muse_ranges(const ElfW(Ehdr) *elf_hdr,
                                 std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges,
                                 uint32_t page_shift)
 {
@@ -107,7 +175,7 @@ void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
     const uint64_t page_size = 1ULL << page_shift;
     const uint64_t page_mask = ~(page_size - 1);
 
-    for (const auto& section_name : get_muse_interval_section_blacklist()) {
+    for (const auto& section_name : get_explicit_muse_section_names()) {
         const ElfW(Shdr) *shdr = get_section_by_name(elf_hdr, section_name.c_str());
         if (shdr == NULL) {
             continue;
@@ -128,9 +196,105 @@ void build_muse_sections_ranges(const ElfW(Ehdr) *elf_hdr,
         if (shdr->sh_flags & SHF_EXECINSTR)
             si_flags |= (uint32_t)SI_FLAG_X;
 
-        ranges.push_back(std::make_tuple(sec_start, sec_end, si_flags));
+        add_muse_range(ranges, sec_start, sec_end, si_flags);
         se_urts_trace(SE_TRACE_DEBUG, "muse interval %s cached: rva=[0x%lx, 0x%lx) si_flags=0x%x\n",
                  section_name.c_str(), sec_start, sec_end, si_flags);
+    }
+}
+
+void build_inverse_muse_ranges(const ElfW(Ehdr) *elf_hdr,
+                               std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges,
+                               uint32_t page_shift)
+{
+    ranges.clear();
+    if (!is_valid_page_shift(page_shift))
+    {
+        page_shift = SE_PAGE_SHIFT;
+    }
+    std::vector<std::pair<uint64_t, uint64_t>> whitelist_ranges;
+    const ElfW(Shdr) *shdr = GET_PTR(ElfW(Shdr), elf_hdr, elf_hdr->e_shoff);
+    const char *shstrtab = GET_PTR(char, elf_hdr, shdr[elf_hdr->e_shstrndx].sh_offset);
+    for (unsigned idx = 0; idx < elf_hdr->e_shnum; ++idx)
+    {
+        const ElfW(Shdr) *section = &shdr[idx];
+        if ((section->sh_flags & SHF_ALLOC) == 0 || section->sh_size == 0)
+        {
+            continue;
+        }
+
+        const char* section_name = shstrtab + section->sh_name;
+        if (!is_whitelist_section_name(section_name))
+        {
+            continue;
+        }
+
+        const uint64_t start = TRIM_TO_PAGE(section->sh_addr);
+        const uint64_t end = ROUND_TO_PAGE(section->sh_addr + section->sh_size);
+        whitelist_ranges.push_back(std::make_pair(start, end));
+        se_urts_trace(SE_TRACE_DEBUG, "inverse whitelist %s: rva=[0x%lx, 0x%lx)\n",
+                      section_name, start, end);
+    }
+
+    std::sort(whitelist_ranges.begin(), whitelist_ranges.end());
+
+    const ElfW(Phdr) *phdr = GET_PTR(ElfW(Phdr), elf_hdr, elf_hdr->e_phoff);
+    for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++phdr)
+    {
+        if (phdr->p_type != PT_LOAD || phdr->p_filesz == 0)
+        {
+            continue;
+        }
+
+        const uint64_t seg_start = TRIM_TO_PAGE(phdr->p_vaddr);
+        const uint64_t seg_end = ROUND_TO_PAGE(phdr->p_vaddr + phdr->p_filesz);
+        const uint32_t si_flags = (uint32_t)page_attr_to_si_flags((uint32_t)phdr->p_flags);
+        if (seg_end <= seg_start)
+        {
+            continue;
+        }
+
+        uint64_t cursor = seg_start;
+        for (const std::pair<uint64_t, uint64_t>& whitelist : whitelist_ranges)
+        {
+            if (whitelist.second <= cursor)
+            {
+                continue;
+            }
+            if (whitelist.first >= seg_end)
+            {
+                break;
+            }
+
+            if (whitelist.first > cursor)
+            {
+                add_muse_range(ranges, cursor, std::min(whitelist.first, seg_end), si_flags);
+            }
+            cursor = std::max(cursor, whitelist.second);
+            if (cursor >= seg_end)
+            {
+                break;
+            }
+        }
+
+        if (cursor < seg_end)
+        {
+            add_muse_range(ranges, cursor, seg_end, si_flags);
+        }
+    }
+}
+
+void build_muse_page_ranges(const ElfW(Ehdr) *elf_hdr,
+                            std::vector<std::tuple<uint64_t, uint64_t, uint32_t>>& ranges,
+                            uint32_t page_shift,
+                            muse_policy_t policy)
+{
+    if (policy == MUSE_POLICY_INVERSE_WHITELIST)
+    {
+        build_inverse_muse_ranges(elf_hdr, ranges, page_shift);
+    }
+    else
+    {
+        build_explicit_muse_ranges(elf_hdr, ranges, page_shift);
     }
 }
 
@@ -741,6 +905,7 @@ ElfParser::ElfParser (const uint8_t* start_addr, uint64_t len, uint32_t muse_pag
      m_tls_section(NULL), m_core_section(NULL), m_hash_section(NULL),
      m_muse_page_shift(is_valid_page_shift(muse_page_shift) ? muse_page_shift : SE_PAGE_SHIFT),
      m_muse_page_size(1ULL << (is_valid_page_shift(muse_page_shift) ? muse_page_shift : SE_PAGE_SHIFT)),
+     m_muse_policy(MUSE_POLICY_EXPLICIT_SECTIONS),
      m_metadata_offset(0), m_metadata_block_size(0) //[todo]
 {
     memset(&m_dyn_info, 0, sizeof(m_dyn_info));
@@ -808,7 +973,10 @@ sgx_status_t ElfParser::run_parser()
     if (build_regular_sections(m_start_addr, m_sections, m_tls_section, m_core_section, m_hash_section, m_metadata_offset, m_metadata_block_size)) //[todo]
     {
         build_validate_ranges(m_valid_ranges);
-        build_muse_sections_ranges(elf_hdr, m_muse_sections_ranges, m_muse_page_shift);
+        m_muse_policy = is_inverse_policy_enabled(elf_hdr)
+            ? MUSE_POLICY_INVERSE_WHITELIST
+            : MUSE_POLICY_EXPLICIT_SECTIONS;
+        build_muse_page_ranges(elf_hdr, m_muse_sections_ranges, m_muse_page_shift, m_muse_policy);
         return SGX_SUCCESS;
     }
     else {
@@ -1335,22 +1503,11 @@ bool ElfParser::set_memory_protection(uint64_t enclave_base_addr)
     }
 
     /*
-     * Post-pass: for each MUSE section range whose target permission is RX
-     * (e.g. .sgx_muse code), override the user-space mapping to RWX.
-     *
-     * Why RWX:
-     *  - Pages in the MUSE range are EAUG'd lazily; EACCEPTCOPY in the trusted
-     *    PF handler needs the user-space PTE to be writable so that the page
-     *    contents can be copied in.
-     *  - The same page must remain executable afterwards because the original
-     *    faulting access was an instruction fetch.
-     *  - Keeping W in the PTE is safe: EPCM is the actual access-control
-     *    authority inside the enclave, and trts will narrow EPCM to the final
-     *    permissions (R|X) via EACCEPTCOPY / sgx_mm_modify_ocall before the
-     *    page becomes addressable to enclave code.
-     *
-     * Non-RX MUSE ranges (e.g. RW data) are left as the section/segment loops
-     * already set them.
+     * Post-pass: every lazy MUSE page must have a writable user PTE before its
+     * first fault. EACCEPTCOPY copies the verified page into the pending EPC
+     * page, so the destination needs W even if the final EPCM permission is
+     * read-only or RX. Keep the target R/X bits so the original access can
+     * resume after the trusted PF handler accepts the page.
      */
     for (const auto& r : m_muse_sections_ranges)
     {
@@ -1359,7 +1516,7 @@ bool ElfParser::set_memory_protection(uint64_t enclave_base_addr)
         const uint32_t si_flags = std::get<2>(r);
         const uint32_t mem_attr = si_flags & SI_MASK_MEM_ATTRIBUTE;
 
-        if (mem_attr != (uint32_t)(SI_FLAG_R | SI_FLAG_X))
+        if (mem_attr == (uint32_t)SI_FLAG_NONE)
             continue;
 
         const uint64_t aligned_rva = TRIM_TO_PAGE(sec_start) + enclave_base_addr;
@@ -1367,12 +1524,17 @@ bool ElfParser::set_memory_protection(uint64_t enclave_base_addr)
         if (aligned_end <= aligned_rva)
             continue;
 
+        int muse_prot = PROT_WRITE;
+        if (mem_attr & SI_FLAG_R)
+            muse_prot |= PROT_READ;
+        if (mem_attr & SI_FLAG_X)
+            muse_prot |= PROT_EXEC;
+
         const size_t override_len = (size_t)(aligned_end - aligned_rva);
-        if (mprotect((void*)aligned_rva, override_len,
-                     PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
+        if (mprotect((void*)aligned_rva, override_len, muse_prot) != 0)
         {
             // SE_TRACE(SE_TRACE_WARNING,
-            //          "[muse] mprotect RWX override failed: rva=0x%lx size=0x%lx errno=%d\n",
+            //          "[muse] mprotect lazy override failed: rva=0x%lx size=0x%lx errno=%d\n",
             //          (unsigned long)aligned_rva,
             //          (unsigned long)override_len,
             //          errno);

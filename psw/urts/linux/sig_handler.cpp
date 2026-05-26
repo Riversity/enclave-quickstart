@@ -107,7 +107,7 @@ int do_ecall(const int fn, const void *ocall_table, const void *ms, CTrustThread
 static const uint32_t SGX_PF_EXCEPTION_VECTOR = 14;
 
 /* vDSO user_handler: human-readable context for sgx_urts_vdso_handler traces */
-static const char *vdso_enclu_leaf_name(__u32 f)
+static __attribute__((unused)) const char *vdso_enclu_leaf_name(__u32 f)
 {
     switch (f) {
     case 0: return "SE_EREPORT";
@@ -125,7 +125,7 @@ static const char *vdso_enclu_leaf_name(__u32 f)
 }
 
 /* Intel SDM Vol.3: #PF error code; bit15 often used for SGX page-related faults */
-static void vdso_pf_error_decode(uint32_t err, char *out, size_t olen)
+static void __attribute__((unused)) vdso_pf_error_decode(uint32_t err, char *out, size_t olen)
 {
     if (olen < 2) {
         if (olen) out[0] = 0;
@@ -145,7 +145,7 @@ static void vdso_pf_error_decode(uint32_t err, char *out, size_t olen)
 }
 
 /* decimal vector, matches arch/IDT naming */
-static const char *vdso_x86_vector_brief(unsigned v)
+static __attribute__((unused)) const char *vdso_x86_vector_brief(unsigned v)
 {
     switch (v) {
     case 0:  return "DE(divide)";
@@ -173,7 +173,7 @@ static const char *vdso_x86_vector_brief(unsigned v)
     }
 }
 
-static void vdso_urts_time_str(char *out, size_t olen)
+static void __attribute__((unused)) vdso_urts_time_str(char *out, size_t olen)
 {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
@@ -184,8 +184,8 @@ static void vdso_urts_time_str(char *out, size_t olen)
 }
 
 static const uint32_t DEFAULT_PF_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_DEFAULT;
-static const uint32_t MIN_PF_PAGE_SHIFT = 12;
-static const uint32_t MAX_PF_PAGE_SHIFT = 31;
+static const uint32_t MIN_PF_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_MIN;
+static const uint32_t MAX_PF_PAGE_SHIFT = SGX_HASH_PAGE_SHIFT_MAX;
 
 static uint32_t get_pf_page_shift_for_enclave(const CEnclave *enclave)
 {

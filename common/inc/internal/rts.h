@@ -34,6 +34,7 @@
 
 #include "se_types.h"
 #include "rts_cmd.h"
+#include "sgx_muse_policy.h"
 
 #pragma pack(push, 1)
 
@@ -99,15 +100,21 @@ typedef struct _system_features
 #define AEXNOTIFY_BIT   1
 #define EDMM_ENABLE_BIT 0x1ULL
 
-#define SGX_CORE_SEC_NAME      ".sgx_core"
-#define SGX_MUSE_SEC_NAME      ".sgx_muse"
-#define SGX_HASH_SEC_NAME      ".sgx_hash"
-
+#ifndef SGX_HASH_SEC_SIZE
 #define SGX_HASH_SEC_SIZE 0x282000 // hash for 32KB memory
+#endif
+#ifndef SGX_HASH_PAGE_SHIFT_MIN
 #define SGX_HASH_PAGE_SHIFT_MIN 12
-#define SGX_HASH_PAGE_SHIFT_MAX 31
+#endif
+#ifndef SGX_HASH_PAGE_SHIFT_MAX
+#define SGX_HASH_PAGE_SHIFT_MAX 12
+#endif
+#ifndef SGX_HASH_PAGE_SHIFT_DEFAULT
 #define SGX_HASH_PAGE_SHIFT_DEFAULT 12
+#endif
+#ifndef MUSE_PAGE_SIZE
 #define MUSE_PAGE_SIZE (0x1000)  // 4KB
+#endif
 
 #define ENCLAVE_INIT_PTR_BUF_SIZE (1 << SGX_HASH_PAGE_SHIFT_DEFAULT)
 

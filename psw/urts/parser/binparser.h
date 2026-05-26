@@ -55,6 +55,12 @@ typedef enum _bin_fmt_t
     BF_ELF64
 } bin_fmt_t;
 
+typedef enum _muse_policy_t
+{
+    MUSE_POLICY_EXPLICIT_SECTIONS = 0,
+    MUSE_POLICY_INVERSE_WHITELIST = 1,
+} muse_policy_t;
+
 typedef struct _enclave_diff_info_t
 {
 } enclave_diff_info_t;
@@ -96,6 +102,7 @@ public:
     // virtual const Section * get_core_section_by_name(const char* name) const = 0;
     virtual const Section * get_hash_section() const = 0;
     virtual bool is_in_muse_interval(uint64_t page_start, uint64_t *interval_end = nullptr) const = 0;
+    virtual muse_policy_t get_muse_policy() const = 0;
     virtual const std::vector<std::pair<uint64_t, uint64_t>> get_core_valid_ranges() const = 0;
     // <start_rva, end_rva, si_flags> where si_flags is derived from the section's ELF flags
     // (REG | R [| W] [| X]); used by loader to drive permission-aware MUSE alloc/modify.

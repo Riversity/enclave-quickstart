@@ -48,6 +48,18 @@ static bool is_valid_page_shift(uint32_t page_shift)
     return page_shift >= SGX_HASH_PAGE_SHIFT_MIN && page_shift <= SGX_HASH_PAGE_SHIFT_MAX;
 }
 
+static int si_mem_attr_to_ema_prot(uint64_t mem_attr)
+{
+    int prot = SGX_EMA_PROT_NONE;
+    if (mem_attr & SI_FLAG_R)
+        prot |= SGX_EMA_PROT_READ;
+    if (mem_attr & SI_FLAG_W)
+        prot |= SGX_EMA_PROT_WRITE;
+    if (mem_attr & SI_FLAG_X)
+        prot |= SGX_EMA_PROT_EXEC;
+    return prot;
+}
+
 static sgx_status_t find_hash_entry(
     sgx_hash_section_t* hash_sec,
     uint64_t aligned_page_va,
@@ -76,7 +88,8 @@ static sgx_status_t find_hash_entry(
     }
     if (index == 0 || entries[index - 1].page_va != aligned_page_va)
     {
-        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]find_hash_entry: Failed to find hash entry for target_va=%p, entries[index - 1].page_va=%p\n", (void*)aligned_page_va, (void*)entries[index - 1].page_va);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]find_hash_entry: Failed to find hash entry for target_va=%p, index=%lu\n",
+               (void*)aligned_page_va, index);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
@@ -332,9 +345,8 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
          * The SECINFO directly sets the final EPCM permissions, so we feed in
          * the page's target perms derived from the hash entry (e.g. R|X for
          * .sgx_muse code) — no intermediate RW commit needed.  The user-space
-         * PTE was bumped to RWX in ElfParser::set_memory_protection() so that
-         *  - the dest is writable (EACCEPTCOPY requirement), and
-         *  - the original instruction fetch resumes after we return.
+         * PTE has W plus the target R/X bits from ElfParser::set_memory_protection()
+         * so the destination is writable and the original access can resume.
          */
         const uint64_t target_mem_attr = page_sec_info_flags & SI_MASK_MEM_ATTRIBUTE;
 
@@ -354,8 +366,7 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
 
 
         int ret_eaccept = do_eacceptcopy(&sec_info, (size_t)(page_va_4k + g_enclave_base), src);
-        // SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]do_eacceptcopy for page VA 0x%lx, src %p, sec_info.flags 0x%lx, ret: %d\n",
-        //        page_va_4k, (void*)src, sec_info.flags, ret_eaccept);
+        SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]do_eacceptcopy ret: %d\n", ret_eaccept);
         if (ret_eaccept != 0)
         {
             return SGX_ERROR_UNEXPECTED;
@@ -363,40 +374,29 @@ sgx_status_t sgx_pf_eacceptcopy_from_enclave_ptr(uint64_t page_va, uint32_t page
 
         /*
          * Sync the user-space PTE / kernel page tracking with the now-final
-         * EPCM permissions for RX MUSE pages.  We use sgx_mm_modify_ocall
-         * (a thin OCALL into urts->enclave_modify) instead of
-         * sgx_mm_modify_permissions because MUSE pages are not registered in
-         * the trusted EMM g_user_ema_root (they were alloc'd by urts, not by
-         * sgx_mm_alloc), so the EMM-level API would EINVAL on search_ema_range.
-         * EPCM was already set to R|X by EACCEPTCOPY above; this OCALL just
-         * narrows the user-space PTE from RWX (set in set_memory_protection)
-         * down to RX so that subsequent writes from outside the enclave fault.
+         * EPCM permissions. The loader temporarily adds W to lazy pages so
+         * EACCEPTCOPY can copy into them; after EACCEPTCOPY, narrow pages whose
+         * final permissions do not include W.
          */
-        if (target_mem_attr == (uint64_t)(SI_FLAG_R | SI_FLAG_X))
+        const int target_prot = si_mem_attr_to_ema_prot(target_mem_attr);
+        const int from_flags = (int)(SGX_EMA_PAGE_TYPE_REG |
+                                     target_prot |
+                                     SGX_EMA_PROT_WRITE);
+        const int to_flags = (int)(SGX_EMA_PAGE_TYPE_REG | target_prot);
+        if (from_flags != to_flags)
         {
-            const int from_flags = (int)(SGX_EMA_PAGE_TYPE_REG |
-                                         SGX_EMA_PROT_READ |
-                                         SGX_EMA_PROT_WRITE |
-                                         SGX_EMA_PROT_EXEC);
-            const int to_flags   = (int)(SGX_EMA_PAGE_TYPE_REG |
-                                         SGX_EMA_PROT_READ |
-                                         SGX_EMA_PROT_EXEC);
             int mod_ret = sgx_mm_modify_ocall(
                 (size_t)(page_va_4k + g_enclave_base),
                 MUSE_PAGE_SIZE,
                 from_flags,
                 to_flags);
-            SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]sgx_mm_modify_ocall(page_va=0x%lx, RWX->RX) ret: %d\n",
-                   (page_va_4k + g_enclave_base), mod_ret);
-            /* Non-fatal: EPCM is already R|X from EACCEPTCOPY; this OCALL
-             * is a best-effort PTE/kernel-tracking sync.  Don't fail the
-             * fault handler if it returns non-zero. */
+            SGX_SECTIONS_TRACE_PRINTF("[<sgx_sections.cpp>]sgx_mm_modify_ocall(page_va=0x%lx, from=0x%x, to=0x%x) ret: %d\n",
+                   (page_va_4k + g_enclave_base), from_flags, to_flags, mod_ret);
+            /* Non-fatal: EPCM is already at final permissions from
+             * EACCEPTCOPY; this OCALL is a best-effort PTE/kernel-tracking
+             * sync. */
             (void)mod_ret;
         }
-        // if (do_eacceptcopy(&sec_info, (size_t)page_va_4k, src) != 0)
-        // {
-        //     return SGX_ERROR_UNEXPECTED;
-        // }
     }
     return SGX_SUCCESS;
 }
@@ -448,4 +448,3 @@ void register_pf_exception_handler(void)
 {
     (void)sgx_muse_trusted_register_pf_exception_handler();
 }
-

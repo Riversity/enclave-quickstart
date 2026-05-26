@@ -34,6 +34,7 @@
 #include <sys/types.h>
 #include <dlfcn.h>
 #include <map>
+#include <vector>
 #include <functional>
 #include <algorithm>
 #include "sgx_enclave_common.h"
@@ -91,7 +92,7 @@ typedef struct _mem_region_t {
 } mem_region_t;
 
 static std::map<void*, mem_region_t> s_enclave_mem_region;
-static std::map<void*, mem_region_t> s_enclave_muse_region;
+static std::map<void*, std::vector<mem_region_t> > s_enclave_muse_region;
 
 static bool open_file(int *hFile)
 {
@@ -213,14 +214,23 @@ static bool is_muse_range(void* target_addr, size_t target_size)
         return false;
 
     LockGuard lock(&s_enclave_mutex);
-    std::map<void*, mem_region_t>::const_iterator it = s_enclave_muse_region.find(base_addr);
+    std::map<void*, std::vector<mem_region_t> >::const_iterator it = s_enclave_muse_region.find(base_addr);
     if (it == s_enclave_muse_region.end())
         return false;
 
-    return ranges_overlap((uint64_t)(uintptr_t)target_addr,
-                          (uint64_t)target_size,
-                          (uint64_t)(uintptr_t)it->second.addr,
-                          (uint64_t)it->second.len);
+    for (std::vector<mem_region_t>::const_iterator region = it->second.begin();
+         region != it->second.end();
+         ++region)
+    {
+        if (ranges_overlap((uint64_t)(uintptr_t)target_addr,
+                           (uint64_t)target_size,
+                           (uint64_t)(uintptr_t)region->addr,
+                           (uint64_t)region->len))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool get_elrange_from_base_address(void* base_address, enclave_elrange_t* enclave_elrange)
@@ -1475,11 +1485,11 @@ uint32_t COMM_API enclave_alloc(
         if ((alloc_flags & ENCLAVE_EMA_MUSE_INTERNAL) != 0)
         {
             LockGuard lock(&s_enclave_mutex);
-            s_enclave_muse_region[enclave_base] = {
+            s_enclave_muse_region[enclave_base].push_back({
                 target_addr,
                 target_size,
                 PROT_READ | PROT_WRITE
-            };
+            });
             //SE_URTS_TRACE(SE_TRACE_DEBUG,
                     //  "[cjh] registered MUSE range %p ( %llX )\n",
                     //  target_addr,
@@ -1714,16 +1724,6 @@ uint32_t COMM_API enclave_modify(
             *enclave_error = ENCLAVE_INVALID_PARAMETER;
         return ENCLAVE_INVALID_PARAMETER;
     }
-    if (is_muse_range(target_addr, target_size) &&
-        to_data_properties != (SGX_EMA_PAGE_TYPE_REG | SGX_EMA_PROT_READ_EXEC))
-    {
-        //SE_URTS_TRACE(SE_TRACE_DEBUG,
-            // "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
-            // target_addr, target_size, from_data_properties, to_data_properties);
-        if (enclave_error != NULL)
-            *enclave_error = ENCLAVE_ERROR_SUCCESS;
-        return ENCLAVE_ERROR_SUCCESS;
-    }
     function<int(int, void *, size_t)> _trim = trim;
     function<int(int, void *, size_t)> _trim_accept = trim_accept;
     function<int(int, void *, size_t)> _mktcs = mktcs;
@@ -1756,15 +1756,35 @@ uint32_t COMM_API enclave_modify(
     int prot_from = (from_data_properties & PROT_MASK);
     if (is_muse_range(target_addr, target_size))
     {
-        //SE_URTS_TRACE(SE_TRACE_DEBUG,
-                //  "[cjh] skip enclave_modify for MUSE range %p ( %llX ) from 0x%lX to %lX\n",
-                //  target_addr,
-                //  target_size,
-                //  from_data_properties,
-                //  to_data_properties);
+        if (type_to != type_from || type_to != SGX_EMA_PAGE_TYPE_REG)
+        {
+            if (enclave_error != NULL)
+                *enclave_error = ENCLAVE_INVALID_PARAMETER;
+            return ENCLAVE_INVALID_PARAMETER;
+        }
+
+        /*
+         * MUSE pages are accepted by the trusted PF handler using EACCEPTCOPY,
+         * which already sets final EPCM permissions. Here we only synchronize
+         * the host PTE from the temporary writable loader mapping to the final
+         * R/RW/RX permission, avoiding a fake-success path for R-only pages.
+         */
+        ret = 0;
+        if (prot_to != prot_from)
+        {
+            ret = mprotect(target_addr, target_size, prot_to);
+            if (ret == -1)
+            {
+                ret = error_driver2api(ret, errno);
+                if (enclave_error != NULL)
+                    *enclave_error = ret;
+                return ret;
+            }
+        }
+
         if (enclave_error != NULL)
             *enclave_error = ENCLAVE_ERROR_SUCCESS;
-        return ENCLAVE_ERROR_SUCCESS;
+        return SGX_SUCCESS;
     }
     if ((prot_to != prot_from) && (type_to != type_from))
     {
@@ -1944,4 +1964,3 @@ extern "C" uint32_t COMM_API enclave_get_file_handle(void* virt_addr, int* encla
     return ENCLAVE_ERROR_SUCCESS;
 }
 #endif
-

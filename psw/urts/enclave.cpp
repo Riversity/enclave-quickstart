@@ -45,6 +45,7 @@
 #include "rts.h"
 #include "get_thread_id.h"
 #include "sgx_switchless_itf.h"
+#include "elf_util.h"
 #include <stdio.h>
 
 /* First N bytes to print after read_file_data_by_rva (objdump/hex compare); 0 = disable. */
@@ -52,10 +53,11 @@
 #define URTS_RVA_BUFFER_LEADING_HEX_BYTES 8u
 #endif
 
-static void print_rva_buffer_leading_bytes_for_objdump_compare(uint64_t enclave_rva, const void *buffer, size_t size)
+static void print_rva_buffer_leading_bytes_for_objdump_compare(uint64_t enclave_rva, uint64_t file_offset, const void *buffer, size_t size)
 {
 #if URTS_RVA_BUFFER_LEADING_HEX_BYTES == 0
     (void)enclave_rva;
+    (void)file_offset;
     (void)buffer;
     (void)size;
     return;
@@ -70,17 +72,151 @@ static void print_rva_buffer_leading_bytes_for_objdump_compare(uint64_t enclave_
             (uint64_t)p[0] | ((uint64_t)p[1] << 8) | ((uint64_t)p[2] << 16) | ((uint64_t)p[3] << 24) |
             ((uint64_t)p[4] << 32) | ((uint64_t)p[5] << 40) | ((uint64_t)p[6] << 48) | ((uint64_t)p[7] << 56);
         SE_TRACE(SE_TRACE_WARNING,
-            "[urts]   first8 @rva 0x%016llx: %02x %02x %02x %02x %02x %02x %02x %02x | u64@LE=0x%016llx (objdump: same 8B at this enclave file offset / rva)\n",
-            (unsigned long long)enclave_rva, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
+            "[urts]   first8 @rva 0x%016llx file_off=0x%016llx: %02x %02x %02x %02x %02x %02x %02x %02x | u64@LE=0x%016llx\n",
+            (unsigned long long)enclave_rva, (unsigned long long)file_offset,
+            p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
             (unsigned long long)u64le);
     } else {
         char line[96];
-        int pos = snprintf(line, sizeof(line), "[urts]   first%zu @rva 0x%016llx:", n, (unsigned long long)enclave_rva);
+        int pos = snprintf(line, sizeof(line), "[urts]   first%zu @rva 0x%016llx file_off=0x%016llx:",
+            n, (unsigned long long)enclave_rva, (unsigned long long)file_offset);
         for (size_t i = 0; i < n && pos < (int)sizeof(line) - 4; i++)
             pos += snprintf(line + (size_t)pos, sizeof(line) - (size_t)pos, " %02x", p[i]);
         SE_TRACE(SE_TRACE_WARNING, "%s\n", line);
     }
 #endif
+}
+
+static bool add_overflows_u64(uint64_t a, uint64_t b, uint64_t *out)
+{
+    if (UINT64_MAX - a < b)
+    {
+        return true;
+    }
+    *out = a + b;
+    return false;
+}
+
+static bool file_range_in_map(const map_handle_t *map, uint64_t file_offset, uint64_t size)
+{
+    if (map == NULL || file_offset > (uint64_t)map->length)
+    {
+        return false;
+    }
+    return size <= (uint64_t)map->length - file_offset;
+}
+
+static const ElfW(Phdr) *find_load_segment_containing_page(const map_handle_t *map, uint64_t page_rva)
+{
+    if (map == NULL || map->base_addr == NULL || map->length < sizeof(ElfW(Ehdr)))
+    {
+        return NULL;
+    }
+    assert((page_rva & (SE_PAGE_SIZE - 1)) == 0);
+
+    const ElfW(Ehdr) *ehdr = (const ElfW(Ehdr) *)map->base_addr;
+    const unsigned char expected_class =
+#if __ELF_NATIVE_CLASS == 64
+        ELFCLASS64;
+#else
+        ELFCLASS32;
+#endif
+
+    if (!IS_ELF(*ehdr) || ehdr->e_ident[EI_CLASS] != expected_class ||
+        ehdr->e_phoff == 0 || ehdr->e_phnum == 0 || ehdr->e_phentsize != sizeof(ElfW(Phdr)))
+    {
+        return NULL;
+    }
+
+    uint64_t phdr_bytes = 0;
+    if ((uint64_t)ehdr->e_phnum > UINT64_MAX / (uint64_t)ehdr->e_phentsize)
+    {
+        return NULL;
+    }
+    phdr_bytes = (uint64_t)ehdr->e_phentsize * (uint64_t)ehdr->e_phnum;
+    if (!file_range_in_map(map, ehdr->e_phoff, phdr_bytes))
+    {
+        return NULL;
+    }
+
+    const ElfW(Phdr) *segments = (const ElfW(Phdr) *)(map->base_addr + ehdr->e_phoff);
+    for (uint64_t i = 0; i < (uint64_t)ehdr->e_phnum; ++i)
+    {
+        const ElfW(Phdr) *segment = &segments[i];
+        if (segment->p_type != PT_LOAD || segment->p_memsz == 0)
+        {
+            continue;
+        }
+
+        uint64_t segment_mem_end = 0;
+        if (add_overflows_u64(segment->p_vaddr, segment->p_memsz, &segment_mem_end))
+        {
+            continue;
+        }
+        const uint64_t segment_start = TRIM_TO_PAGE(segment->p_vaddr);
+        if (segment_mem_end > UINT64_MAX - (SE_PAGE_SIZE - 1))
+        {
+            continue;
+        }
+        const uint64_t segment_end = ROUND_TO_PAGE(segment_mem_end);
+        if (page_rva >= segment_start && page_rva < segment_end)
+        {
+            return segment;
+        }
+    }
+
+    return NULL;
+}
+
+static bool copy_file_page_by_elf_rva(const map_handle_t *map, uint64_t page_rva, void *buffer, uint64_t *file_offset_out)
+{
+    assert((page_rva & (SE_PAGE_SIZE - 1)) == 0);
+    if (file_offset_out != NULL)
+    {
+        *file_offset_out = 0;
+    }
+
+    const ElfW(Phdr) *segment = find_load_segment_containing_page(map, page_rva);
+    if (segment == NULL)
+    {
+        return false;
+    }
+
+    memset(buffer, 0, SE_PAGE_SIZE);
+
+    uint64_t page_end = 0;
+    uint64_t segment_mem_end = 0;
+    uint64_t file_backed_end = 0;
+    if (add_overflows_u64(page_rva, SE_PAGE_SIZE, &page_end) ||
+        add_overflows_u64(segment->p_vaddr, segment->p_memsz, &segment_mem_end) ||
+        add_overflows_u64(segment->p_vaddr, segment->p_filesz, &file_backed_end))
+    {
+        return false;
+    }
+
+    const uint64_t copy_start = (page_rva > segment->p_vaddr) ? page_rva : segment->p_vaddr;
+    const uint64_t copy_limit = (segment_mem_end < file_backed_end) ? segment_mem_end : file_backed_end;
+    const uint64_t copy_end = (page_end < copy_limit) ? page_end : copy_limit;
+    if (copy_start >= copy_end)
+    {
+        return true;
+    }
+
+    const uint64_t segment_delta = copy_start - segment->p_vaddr;
+    uint64_t file_offset = 0;
+    if (add_overflows_u64(segment->p_offset, segment_delta, &file_offset) ||
+        !file_range_in_map(map, file_offset, copy_end - copy_start))
+    {
+        return false;
+    }
+    if (file_offset_out != NULL)
+    {
+        *file_offset_out = file_offset;
+    }
+
+    uint8_t *dst = (uint8_t *)buffer + (copy_start - page_rva);
+    return memcpy_s(dst, SE_PAGE_SIZE - (copy_start - page_rva),
+                    map->base_addr + file_offset, (size_t)(copy_end - copy_start)) == 0;
 }
 
 int do_ecall(const int fn, const void *ocall_table, const void *ms, CTrustThread *trust_thread);
@@ -710,9 +846,6 @@ sgx_target_info_t CEnclave::get_target_info()
 
 sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer, size_t size) const
 {
-    UNUSED(enclave_rva); 
-    UNUSED(buffer);
-    UNUSED(size);
     if (buffer == NULL || size == 0)
     {
         SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: invalid (buffer or size)\n");
@@ -725,25 +858,40 @@ sgx_status_t CEnclave::read_file_data_by_rva(uint64_t enclave_rva, void *buffer,
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
-    if (enclave_rva > SIZE_MAX)
+    assert((enclave_rva & (SE_PAGE_SIZE - 1)) == 0);
+    assert((size & (SE_PAGE_SIZE - 1)) == 0);
+    if ((enclave_rva & (SE_PAGE_SIZE - 1)) != 0 || (size & (SE_PAGE_SIZE - 1)) != 0)
     {
+        SE_TRACE(SE_TRACE_WARNING,
+                 "[urts] read_file_data_by_rva: rva and size must be page-aligned (rva=0x%llx size=%zu)\n",
+                 (unsigned long long)enclave_rva, size);
         return SGX_ERROR_INVALID_PARAMETER;
     }
 
-    const size_t offset = (size_t)enclave_rva;
-    if (offset > m_map_handle->length || size > (m_map_handle->length - offset))
+    uint64_t file_offset = 0;
+    uint64_t request_end = 0;
+    if (add_overflows_u64(enclave_rva, (uint64_t)size, &request_end))
     {
         return SGX_ERROR_INVALID_PARAMETER;
     }
+    UNUSED(request_end);
 
-    
-    if (memcpy_s(buffer, size, m_map_handle->base_addr + offset, size) != 0)
+    for (size_t offset = 0; offset < size; offset += SE_PAGE_SIZE)
     {
-        return SGX_ERROR_UNEXPECTED;
+        uint64_t page_file_offset = 0;
+        if (!copy_file_page_by_elf_rva(m_map_handle, enclave_rva + offset,
+                                       (uint8_t *)buffer + offset, &page_file_offset))
+        {
+            return SGX_ERROR_INVALID_PARAMETER;
+        }
+        if (offset == 0)
+        {
+            file_offset = page_file_offset;
+        }
     }
-    SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: rva=0x%llx size=%zu dst=%p map base=%p\n",
-        (unsigned long long)enclave_rva, size, buffer, m_map_handle->base_addr);
-    print_rva_buffer_leading_bytes_for_objdump_compare(enclave_rva, buffer, size);
+    SE_TRACE(SE_TRACE_WARNING, "[urts] read_file_data_by_rva: rva=0x%llx file_off=0x%llx size=%zu dst=%p map base=%p\n",
+        (unsigned long long)enclave_rva, (unsigned long long)file_offset, size, buffer, m_map_handle->base_addr);
+    print_rva_buffer_leading_bytes_for_objdump_compare(enclave_rva, file_offset, buffer, size);
 
     return SGX_SUCCESS;
 }

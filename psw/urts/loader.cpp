@@ -412,28 +412,28 @@ int CLoader::build_pages(const uint64_t start_rva, const uint64_t size, const vo
             if(SGX_SUCCESS != (ret = get_enclave_creator()->add_enclave_page(ENCLAVE_ID_IOCTL, GET_PTR(void, source, 0), rva, sinfo, attr)))
             {
                 //if add page failed , we should remove enclave somewhere;
-                // SE_TRACE(SE_TRACE_ERROR, "add_enclave_page(rva=0x%llx, len=%d, flags=0x%llx, attr=0x%08X) failed\n",
-                //          rva, SE_PAGE_SIZE, sinfo.flags, attr);
+                SE_TRACE(SE_TRACE_ERROR, "add_enclave_page(rva=0x%llx, len=%d, flags=0x%llx, attr=0x%08X) failed\n",
+                         rva, SE_PAGE_SIZE, sinfo.flags, attr);
                 return ret;
             } 
         } else {
-            uint64_t next_rva = ROUND_TO(muse_interval_end, SE_PAGE_SIZE);
+            // uint64_t next_rva = ROUND_TO(muse_interval_end, SE_PAGE_SIZE);
 
-            if (next_rva <= rva)
-            {
-                next_rva = rva + SE_PAGE_SIZE;
-            }
+            // if (next_rva <= rva)
+            // {
+            //     next_rva = rva + SE_PAGE_SIZE;
+            // }
 
-            uint64_t delta = next_rva - rva;
-            const uint64_t remain = size - offset;
-            if (delta > remain)
-            {
-                delta = remain;
-            }
+            // uint64_t delta = next_rva - rva;
+            // const uint64_t remain = size - offset;
+            // if (delta > remain)
+            // {
+            //     delta = remain;
+            // }
 
-            offset += delta;
-            rva += delta;
-            continue;
+            // offset += delta;
+            // rva += delta;
+            // continue;
         }
         offset += SE_PAGE_SIZE;
         rva += SE_PAGE_SIZE;

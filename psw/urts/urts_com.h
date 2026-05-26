@@ -113,7 +113,7 @@ static int get_ex_feature_pointer(uint32_t feature_name, const uint32_t ex_featu
     return ret;
 }
 
-static uint32_t get_muse_page_shift()
+static uint32_t __attribute__((unused)) get_muse_page_shift()
 {
     return (uint32_t)SE_PAGE_SHIFT;
 }
