@@ -521,7 +521,10 @@ static bool hash_muse_sections(const char *dllpath, const char* output_file, uin
         se_trace(SE_TRACE_DEBUG, "Finished hashing MUSE range rva [0x%llx, 0x%llx)\n",
                  range_start, range_end);
     }
-    // hashed_pages are already in ascending page_va order by construction; no sort needed.
+    std::sort(hashed_pages.begin(), hashed_pages.end(),
+              [](const muse_page_hash_t& lhs, const muse_page_hash_t& rhs) {
+                  return lhs.page_va < rhs.page_va;
+              });
 
     sgx_hash_section_t hash_header = {};
     hash_header.num_entries = (uint64_t)hashed_pages.size();

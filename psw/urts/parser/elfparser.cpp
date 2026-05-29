@@ -83,19 +83,15 @@ static bool is_whitelist_section_name(const char* name)
         ".dynstr",
         ".gnu.hash",
         ".hash",
-        ".got",
-        ".got.plt",
         ".plt",
         ".plt.got",
-        ".data",
+        ".got",
+        ".got.plt",
         ".data.rel.ro",
+        ".data",
         ".note.sgxmeta",
         ".interp",
         ".note.gnu.build-id",
-        ".rodata",
-        ".eh_frame_hdr",
-        ".eh_frame",
-        ".gcc_except_table",
     };
 
     for (const char* whitelist_name : kExactWhitelistNames)

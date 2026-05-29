@@ -16,6 +16,22 @@ SECTIONS
         *(.sgx_dumm*)
     }
 } INSERT BEFORE .text;
+
+SECTIONS
+{
+    .sgx_core_rodata ALIGN(0x1000):
+    {
+        *(.rodata)
+        *(.rodata.*)
+        *(.srodata)
+        *(.srodata.*)
+        *(.niprod*)
+        *(.eh_frame_hdr)
+        *(.eh_frame)
+        *(.gcc_except_table)
+    }
+} INSERT BEFORE .rodata;
+
 SECTIONS
 {
     .sgx_hash ALIGN(0x1000) :
