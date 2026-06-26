@@ -7,6 +7,17 @@
 #library
 *.a
 
+#java-casestudy
+**/java-casestudy/**
+**/Montsalvat/**
+**/demo/**
+
+#release
+**/release/**
+
+#work
+**/SampleEnclaveWork/**
+
 #share object
 *.so
 *.so.*

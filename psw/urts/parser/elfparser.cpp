@@ -207,7 +207,7 @@ void build_inverse_muse_ranges(const ElfW(Ehdr) *elf_hdr,
     {
         page_shift = SE_PAGE_SHIFT;
     }
-    std::vector<std::pair<uint64_t, uint64_t>> whitelist_ranges;
+    std::vector<std::pair<uint64_t, uint64_t>> muse_ranges;
     const ElfW(Shdr) *shdr = GET_PTR(ElfW(Shdr), elf_hdr, elf_hdr->e_shoff);
     const char *shstrtab = GET_PTR(char, elf_hdr, shdr[elf_hdr->e_shstrndx].sh_offset);
     for (unsigned idx = 0; idx < elf_hdr->e_shnum; ++idx)
@@ -226,12 +226,12 @@ void build_inverse_muse_ranges(const ElfW(Ehdr) *elf_hdr,
 
         const uint64_t start = TRIM_TO_PAGE(section->sh_addr);
         const uint64_t end = ROUND_TO_PAGE(section->sh_addr + section->sh_size);
-        whitelist_ranges.push_back(std::make_pair(start, end));
-        se_urts_trace(SE_TRACE_DEBUG, "inverse whitelist %s: rva=[0x%lx, 0x%lx)\n",
+        muse_ranges.push_back(std::make_pair(start, end));
+        se_urts_trace(SE_TRACE_DEBUG, "inverse muse range %s: rva=[0x%lx, 0x%lx)\n",
                       section_name, start, end);
     }
 
-    std::sort(whitelist_ranges.begin(), whitelist_ranges.end());
+    std::sort(muse_ranges.begin(), muse_ranges.end());
 
     const ElfW(Phdr) *phdr = GET_PTR(ElfW(Phdr), elf_hdr, elf_hdr->e_phoff);
     for (unsigned idx = 0; idx < elf_hdr->e_phnum; ++idx, ++phdr)
@@ -250,22 +250,22 @@ void build_inverse_muse_ranges(const ElfW(Ehdr) *elf_hdr,
         }
 
         uint64_t cursor = seg_start;
-        for (const std::pair<uint64_t, uint64_t>& whitelist : whitelist_ranges)
+        for (const std::pair<uint64_t, uint64_t>& muse_range : muse_ranges)
         {
-            if (whitelist.second <= cursor)
+            if (muse_range.second <= cursor)
             {
                 continue;
             }
-            if (whitelist.first >= seg_end)
+            if (muse_range.first >= seg_end)
             {
                 break;
             }
 
-            if (whitelist.first > cursor)
+            if (muse_range.first > cursor)
             {
-                add_muse_range(ranges, cursor, std::min(whitelist.first, seg_end), si_flags);
+                add_muse_range(ranges, cursor, std::min(muse_range.first, seg_end), si_flags);
             }
-            cursor = std::max(cursor, whitelist.second);
+            cursor = std::max(cursor, muse_range.second);
             if (cursor >= seg_end)
             {
                 break;
